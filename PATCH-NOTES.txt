@@ -1,26 +1,23 @@
-MMDX12 3.5.0 Arc Fix - unofficial diagnostic build v3
+MMDX12 3.5.0 Arc Fix V5 - unofficial diagnostic build
 Upstream: https://github.com/digital8150/MMDX12/tree/v3.5.0
-Upstream license: MIT (copyright 2026 digital8150).
+MIT (copyright 2026 digital8150).
 
-Default on Intel: DXR disabled, render passes initialized serially.
-Opt-in: MMDX12_ARC_DXR=1 enables DXR compute pipelines (path tracing,
-RT AO, RT reflections) but skips the Scene RT shadow graphics PSOs.
-Cascaded sun shadow maps are used as fallback for the hybrid RT mode;
-other shadows may differ from full RT. Offline GI remains experimental.
-MMDX12_ARC_FULL_SHADOWS=1 additionally enables the original Scene RT
-shadow PSOs, with detailed creation logs (may reproduce the crash).
-No hardware testing in CI.
+Default on Intel: hybrid DXR enabled if supported; serial startup.
+Scene RT shadow graphics PSOs skipped in hybrid mode; original cascade
+sun shadow maps fallback. RT compute pipelines and offline GI remain enabled
+when available. V4 Unicode font fix retained.
+Full original RT shadow mode: set MMDX12_ARC_FULL_SHADOWS=1.
+This uses DXC O1 on RT_SHADOWS ps_6_5 shaders (instead of O3), with a distinct
+shader cache key. Set MMDX12_ARC_DXC_OPT=0 to test -Od, 2 for O2, 3 for original O3.
+No shader logic is changed in full mode; GPU stability is unverified.
+Safe raster: set MMDX12_ARC_DXR=0.
 
-Use separate copy of ORIGINAL 3.5.0 distribution. Replace only MMDX12.exe.
-Keep original DLLs and assets and known-working v1 EXE.
-Rename shader_cache to shader_cache_backup if it exists.
-
-In CMD in the test folder:
+Replace ONLY MMDX12.exe in separate original 3.5.0 distribution copy.
+Retain all DLLs/assets and a known-working previous executable.
+CMD full-mode test:
 set "MMDX12_ARC_DXR=1"
-set "MMDX12_ARC_FULL_SHADOWS="
+set "MMDX12_ARC_FULL_SHADOWS=1"
 MMDX12.exe --render raster --upscaler none
 
-If it starts, test a model in Path tracing and Ray tracing separately.
-If it fails, send mmdx12.log and console output.
-Clear MMDX12_ARC_DXR or launch from Explorer for raster safe mode.
-Do not install official updates over this test build.
+If it crashes, send console log; clear FULL_SHADOWS or use safe raster.
+No GPU tests are performed in CI. Do not apply official updater over test EXE.
