@@ -39,6 +39,8 @@ jobs:
         run: |
           New-Item -ItemType Directory -Force out | Out-Null
           Copy-Item build/bin/MMDX12.exe out/MMDX12.exe
+          New-Item -ItemType Directory -Force out/shaders | Out-Null
+          Copy-Item upstream/shaders/mmd.hlsl out/shaders/mmd.hlsl
           Copy-Item upstream/LICENSE out/LICENSE.txt
           Copy-Item PATCH-NOTES.txt out/PATCH-NOTES.txt
           (Get-FileHash out/MMDX12.exe -Algorithm SHA256).Hash | Set-Content out/SHA256.txt
