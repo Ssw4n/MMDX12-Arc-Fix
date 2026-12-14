@@ -1,23 +1,24 @@
-MMDX12 3.5.0 Arc Fix V5 - unofficial diagnostic build
+MMDX12 3.5.0 Arc Fix V6 - unofficial diagnostic build
 Upstream: https://github.com/digital8150/MMDX12/tree/v3.5.0
 MIT (copyright 2026 digital8150).
 
-Default on Intel: hybrid DXR enabled if supported; serial startup.
-Scene RT shadow graphics PSOs skipped in hybrid mode; original cascade
-sun shadow maps fallback. RT compute pipelines and offline GI remain enabled
-when available. V4 Unicode font fix retained.
-Full original RT shadow mode: set MMDX12_ARC_FULL_SHADOWS=1.
-This uses DXC O1 on RT_SHADOWS ps_6_5 shaders (instead of O3), with a distinct
-shader cache key. Set MMDX12_ARC_DXC_OPT=0 to test -Od, 2 for O2, 3 for original O3.
-No shader logic is changed in full mode; GPU stability is unverified.
-Safe raster: set MMDX12_ARC_DXR=0.
+Default hybrid DXR unchanged from V5. Safe raster: MMDX12_ARC_DXR=0.
+V6 adds independent shader switches for experimental full-shadow mode.
+Replace BOTH MMDX12.exe and shaders/mmd.hlsl from this artifact in a
+separate copy of the original 3.5.0 binary distribution. Keep V5 intact.
+Other DLLs, shaders, assets remain original.
 
-Replace ONLY MMDX12.exe in separate original 3.5.0 distribution copy.
-Retain all DLLs/assets and a known-working previous executable.
-CMD full-mode test:
+CMD:
 set "MMDX12_ARC_DXR=1"
 set "MMDX12_ARC_FULL_SHADOWS=1"
-MMDX12.exe --render raster --upscaler none
+set "MMDX12_ARC_RT_MODE=1"
+MMDX12.exe
 
-If it crashes, send console log; clear FULL_SHADOWS or use safe raster.
+Modes: 1 = binary alpha-tested ray shadows + sky-only glass reflection;
+2 = original tinted ray shadows + sky-only glass reflection;
+3 = binary alpha-tested ray shadows + original glass ray reflection;
+4 = original shader logic. Modes use separate shader-cache defines.
+O1 remains default for experimental RT pixel shaders; optional
+MMDX12_ARC_DXC_OPT=0/1/2/3. Clear FULL_SHADOWS for hybrid fallback.
+Compute RT, PT and GI shaders are untouched. Custom packs may still crash.
 No GPU tests are performed in CI. Do not apply official updater over test EXE.
