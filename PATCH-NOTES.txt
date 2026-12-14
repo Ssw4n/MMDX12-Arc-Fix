@@ -1,21 +1,26 @@
-MMDX12 3.5.0 Arc Fix - unofficial diagnostic build v2
+MMDX12 3.5.0 Arc Fix - unofficial diagnostic build v3
 Upstream: https://github.com/digital8150/MMDX12/tree/v3.5.0
 Upstream license: MIT (copyright 2026 digital8150).
 
 Default on Intel: DXR disabled, render passes initialized serially.
-Opt-in: set MMDX12_ARC_DXR=1 before launching to restore DXR capability
-and try ray tracing/path tracing with serial initialization and detailed logs.
-No guarantee of a successful launch; no hardware test in CI.
+Opt-in: MMDX12_ARC_DXR=1 enables DXR compute pipelines (path tracing,
+RT AO, RT reflections) but skips the Scene RT shadow graphics PSOs.
+Cascaded sun shadow maps are used as fallback for the hybrid RT mode;
+other shadows may differ from full RT. Offline GI remains experimental.
+MMDX12_ARC_FULL_SHADOWS=1 additionally enables the original Scene RT
+shadow PSOs, with detailed creation logs (may reproduce the crash).
+No hardware testing in CI.
 
-Use a separate copy of the ORIGINAL 3.5.0 binary distribution. Replace only
-MMDX12.exe; retain original DLLs and assets. Keep the known-working v1 EXE.
+Use separate copy of ORIGINAL 3.5.0 distribution. Replace only MMDX12.exe.
+Keep original DLLs and assets and known-working v1 EXE.
 Rename shader_cache to shader_cache_backup if it exists.
 
 In CMD in the test folder:
 set "MMDX12_ARC_DXR=1"
+set "MMDX12_ARC_FULL_SHADOWS="
 MMDX12.exe --render raster --upscaler none
 
-If it starts, choose Ray tracing or Path tracing and test a model.
-If it fails, send mmdx12.log and console output. Clear the variable
-(set "MMDX12_ARC_DXR=") or launch from Explorer for safe mode.
+If it starts, test a model in Path tracing and Ray tracing separately.
+If it fails, send mmdx12.log and console output.
+Clear MMDX12_ARC_DXR or launch from Explorer for raster safe mode.
 Do not install official updates over this test build.
