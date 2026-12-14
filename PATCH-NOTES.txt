@@ -1,0 +1,15 @@
+MMDX12 3.5.0 Arc Fix - unofficial diagnostic build
+Upstream: https://github.com/digital8150/MMDX12/tree/v3.5.0
+Upstream license: MIT (copyright 2026 digital8150).
+
+Changes: Intel adapters report DXR as disabled; initialize render passes
+serially on Intel; log start/end of passes and shader requests.
+No guarantee of a successful launch. No hardware test is performed in CI.
+
+To test: make a separate copy of the ORIGINAL 3.5.0 binary distribution.
+Replace ONLY MMDX12.exe with this build. Keep all original DLLs and assets.
+Rename shader_cache to shader_cache_backup if it exists. In that copy run:
+MMDX12.exe --render raster --upscaler none
+Do not install the official updater over this test build.
+If it fails, send mmdx12.log and the console output. Roll back by restoring
+original executable or deleting the test copy.
