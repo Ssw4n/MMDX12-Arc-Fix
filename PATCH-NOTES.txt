@@ -1,24 +1,28 @@
-MMDX12 3.5.0 Arc Fix V6 - unofficial diagnostic build
+MMDX12 3.5.0 Arc Fix V7 - unofficial Intel compatibility build
 Upstream: https://github.com/digital8150/MMDX12/tree/v3.5.0
 MIT (copyright 2026 digital8150).
 
-Default hybrid DXR unchanged from V5. Safe raster: MMDX12_ARC_DXR=0.
-V6 adds independent shader switches for experimental full-shadow mode.
-Replace BOTH MMDX12.exe and shaders/mmd.hlsl from this artifact in a
-separate copy of the original 3.5.0 binary distribution. Keep V5 intact.
-Other DLLs, shaders, assets remain original.
+Default on Intel: native DXR compatibility using the tested V6 mode 1
+(binary alpha-tested ray shadows, sky-only glass reflections, DXC O1).
+No command prompt or environment variables required. Other GPU vendors
+retain upstream scene RT shader logic and optimization by default.
+Raster, RT compute reflections/AO, Path Tracing, offline GI, Unicode
+font fix and serial Intel pipeline startup retained.
 
-CMD:
-set "MMDX12_ARC_DXR=1"
-set "MMDX12_ARC_FULL_SHADOWS=1"
-set "MMDX12_ARC_RT_MODE=1"
+INSTALL: close MMDX12. Replace BOTH MMDX12.exe and shaders/mmd.hlsl
+with the matching files from this artifact in a separate copy of the
+original 3.5.0 distribution. Keep the rest of the original distribution.
+Keep working V6 as backup. Launch MMDX12.exe normally.
+
+Optional CMD recovery:
+set "MMDX12_ARC_FULL_SHADOWS=0"
 MMDX12.exe
+This restores V5 hybrid RT. For safe raster additionally set
+MMDX12_ARC_DXR=0. Clear overrides or launch normally from Explorer.
 
-Modes: 1 = binary alpha-tested ray shadows + sky-only glass reflection;
-2 = original tinted ray shadows + sky-only glass reflection;
-3 = binary alpha-tested ray shadows + original glass ray reflection;
-4 = original shader logic. Modes use separate shader-cache defines.
-O1 remains default for experimental RT pixel shaders; optional
-MMDX12_ARC_DXC_OPT=0/1/2/3. Clear FULL_SHADOWS for hybrid fallback.
-Compute RT, PT and GI shaders are untouched. Custom packs may still crash.
-No GPU tests are performed in CI. Do not apply official updater over test EXE.
+Advanced test switches on Intel:
+MMDX12_ARC_RT_MODE=1 (default), 2 (tinted shadows), 3 (original glass),
+4 (original shader logic, known prior crash risk).
+MMDX12_ARC_DXC_OPT=0/1/2/3 (default 1).
+No GPU testing in CI; user reported V6 working, V7 not yet hardware tested.
+Do not install official updater over test files.
