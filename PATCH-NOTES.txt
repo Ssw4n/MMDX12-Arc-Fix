@@ -1,4 +1,4 @@
-MMDX12 3.5.0 Arc Fix V7 - unofficial Intel compatibility build
+MMDX12 3.5.0 Arc Fix V8 - unofficial Intel compatibility build
 Upstream: https://github.com/digital8150/MMDX12/tree/v3.5.0
 MIT (copyright 2026 digital8150).
 
@@ -26,3 +26,11 @@ MMDX12_ARC_RT_MODE=1 (default), 2 (tinted shadows), 3 (original glass),
 MMDX12_ARC_DXC_OPT=0/1/2/3 (default 1).
 No GPU testing in CI; user reported V6 working, V7 not yet hardware tested.
 Do not install official updater over test files.
+
+V8 experimental VR180 export: Video format -> VR180 3D (SBS).
+Five cube faces per eye, fixed baseline, front hemisphere equirectangular.
+IPD default 64 mm, MMD scale 12.5 units per meter. 1440x720 through 3840x1920.
+Raster, RT and PT; GI, alpha and selected face-local post effects unavailable.
+Original H.264/AAC MP4 encoder. No VR metadata yet; set 180 + SBS in player.
+This is not omnidirectional stereo (side depth is reduced). No GPU/VR tests in CI.
+Use a short 1-2 second sample first. V7 is the known working fallback.
