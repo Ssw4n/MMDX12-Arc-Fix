@@ -19,8 +19,14 @@ replace('src/render/Dx12Context.cpp',
         '    LOG_INFO("adapter: %s (%.0f MB VRAM)", caps_.adapterName.c_str(),',
         '''    // Experimental workaround: avoid creating optional DXR pipelines on Intel GPUs.
     if (caps_.vendorId == 0x8086) {
-        caps_.raytracingTier = D3D12_RAYTRACING_TIER_NOT_SUPPORTED;
-        LOG_WARN("ARC FIX: DXR disabled for Intel adapter (diagnostic raster mode)");
+        char enableDxr[8] = {};
+        const DWORD length = GetEnvironmentVariableA("MMDX12_ARC_DXR", enableDxr, sizeof(enableDxr));
+        if (length == 1 && enableDxr[0] == '1') {
+            LOG_WARN("ARC FIX V2: experimental DXR enabled; serial pipeline initialization");
+        } else {
+            caps_.raytracingTier = D3D12_RAYTRACING_TIER_NOT_SUPPORTED;
+            LOG_WARN("ARC FIX V2: DXR disabled (set MMDX12_ARC_DXR=1 to test)");
+        }
     }
     LOG_INFO("adapter: %s (%.0f MB VRAM)", caps_.adapterName.c_str(),''')
 replace('src/render/Renderer.cpp',
@@ -38,3 +44,12 @@ replace('src/render/ShaderCompiler.cpp',
         '    const std::filesystem::path path = CachePath(file, entry, target, defines, dxc);',
         '''    LOG_INFO("ARC FIX: shader request %s:%s %s", PathToUtf8(file.filename()).c_str(), entry, target);
     const std::filesystem::path path = CachePath(file, entry, target, defines, dxc);''')
+
+replace('src/render/ShaderCompiler.cpp',
+        '    if (ms > 1000.0) LOG_INFO("shader compile %s:%s %s %.0f ms", PathToUtf8(file.filename()).c_str(), entry, target, ms);',
+        '''    LOG_INFO("ARC FIX: shader compile finished %s:%s %s %.0f ms success=%d",
+             PathToUtf8(file.filename()).c_str(), entry, target, ms, blob ? 1 : 0);''')
+replace('src/render/ShaderCompiler.cpp',
+        '        g_compiledShaderCount.fetch_add(1, std::memory_order_relaxed);',
+        '''        LOG_INFO("ARC FIX: shader cache hit %s:%s %s", PathToUtf8(file.filename()).c_str(), entry, target);
+        g_compiledShaderCount.fetch_add(1, std::memory_order_relaxed);''')
