@@ -22,10 +22,10 @@ replace('src/render/Dx12Context.cpp',
         char enableDxr[8] = {};
         const DWORD length = GetEnvironmentVariableA("MMDX12_ARC_DXR", enableDxr, sizeof(enableDxr));
         if (length == 1 && enableDxr[0] == '1') {
-            LOG_WARN("ARC FIX V2: experimental DXR enabled; serial pipeline initialization");
+            LOG_WARN("ARC FIX V3: experimental DXR enabled; serial pipeline initialization");
         } else {
             caps_.raytracingTier = D3D12_RAYTRACING_TIER_NOT_SUPPORTED;
-            LOG_WARN("ARC FIX V2: DXR disabled (set MMDX12_ARC_DXR=1 to test)");
+            LOG_WARN("ARC FIX V3: DXR disabled (set MMDX12_ARC_DXR=1 to test)");
         }
     }
     LOG_INFO("adapter: %s (%.0f MB VRAM)", caps_.adapterName.c_str(),''')
@@ -53,3 +53,48 @@ replace('src/render/ShaderCompiler.cpp',
         '        g_compiledShaderCount.fetch_add(1, std::memory_order_relaxed);',
         '''        LOG_INFO("ARC FIX: shader cache hit %s:%s %s", PathToUtf8(file.filename()).c_str(), entry, target);
         g_compiledShaderCount.fetch_add(1, std::memory_order_relaxed);''')
+
+replace('src/render/Passes.cpp',
+        '#include <algorithm>',
+        '#include <algorithm>\n#include <windows.h>')
+replace('src/render/Passes.cpp',
+        'namespace fs = std::filesystem;',
+        '''namespace fs = std::filesystem;
+
+bool ArcSkipSceneRtShadows(Dx12Context& ctx) {
+    if (ctx.Caps().vendorId != 0x8086) return false;
+    char value[8] = {};
+    return GetEnvironmentVariableA("MMDX12_ARC_FULL_SHADOWS", value, sizeof(value)) != 1 || value[0] != '1';
+}''')
+replace('src/render/Passes.cpp',
+        '    if (RtPipelinesSupported(ctx)) {\n        const ShaderDefines rtDefines = {{"RT_SHADOWS", "1"}};',
+        '''    if (RtPipelinesSupported(ctx) && ArcSkipSceneRtShadows(ctx)) {
+        LOG_WARN("ARC FIX V3: skipping Scene RT shadow graphics PSOs; compute DXR remains enabled");
+    }
+    if (RtPipelinesSupported(ctx) && !ArcSkipSceneRtShadows(ctx)) {
+        const ShaderDefines rtDefines = {{"RT_SHADOWS", "1"}};''')
+replace('src/render/Passes.cpp',
+        '            bool okRt = CheckHr(device->CreateGraphicsPipelineState(&psoRt, IID_PPV_ARGS(&psoCullBackRt_)),',
+        '''            LOG_INFO("ARC FIX: creating Scene PSO back rt");
+            bool okRt = CheckHr(device->CreateGraphicsPipelineState(&psoRt, IID_PPV_ARGS(&psoCullBackRt_)),''')
+replace('src/render/Passes.cpp',
+        '            okRt = okRt && CheckHr(device->CreateGraphicsPipelineState(&psoRt, IID_PPV_ARGS(&psoNoCullRt_)),',
+        '''            LOG_INFO("ARC FIX: creating Scene PSO no cull rt");
+            okRt = okRt && CheckHr(device->CreateGraphicsPipelineState(&psoRt, IID_PPV_ARGS(&psoNoCullRt_)),''')
+replace('src/render/Passes.cpp',
+        '            okRt = okRt && CheckHr(device->CreateGraphicsPipelineState(&floorRt, IID_PPV_ARGS(&psoFloorRt_)),',
+        '''            LOG_INFO("ARC FIX: creating Scene PSO floor rt");
+            okRt = okRt && CheckHr(device->CreateGraphicsPipelineState(&floorRt, IID_PPV_ARGS(&psoFloorRt_)),''')
+replace('src/render/Passes.cpp',
+        '            okRt = okRt && makeBlendVariant(litRt, false, psoNdBackRt_,',
+        '''            LOG_INFO("ARC FIX: creating Scene PSO no-depth-write rt");
+            okRt = okRt && makeBlendVariant(litRt, false, psoNdBackRt_,''')
+replace('src/render/Passes.cpp',
+        '            okRt = okRt && makeBlendVariant(litRt, true, psoAddBackRt_,',
+        '''            LOG_INFO("ARC FIX: creating Scene PSO additive rt");
+            okRt = okRt && makeBlendVariant(litRt, true, psoAddBackRt_,''')
+replace('src/render/Passes.cpp',
+        '!pc.view.models.empty() && (pc.path == RenderPath::Raster || (pc.settings.volumetric && !pc.offscreen));',
+        '''!pc.view.models.empty() && (pc.path == RenderPath::Raster ||
+                          (pc.path == RenderPath::RayTraced && ArcSkipSceneRtShadows(pc.ctx)) ||
+                          (pc.settings.volumetric && !pc.offscreen));''')
