@@ -23,9 +23,9 @@ replace('src/render/Dx12Context.cpp',
         const DWORD length = GetEnvironmentVariableA("MMDX12_ARC_DXR", enableDxr, sizeof(enableDxr));
         if (length == 1 && enableDxr[0] == '0') {
             caps_.raytracingTier = D3D12_RAYTRACING_TIER_NOT_SUPPORTED;
-            LOG_WARN("ARC FIX V5: DXR disabled by safe-mode override");
+            LOG_WARN("ARC FIX V6: DXR disabled by safe-mode override");
         } else {
-            LOG_WARN("ARC FIX V5: DXR enabled; serial pipeline initialization");
+            LOG_WARN("ARC FIX V6: DXR enabled; serial pipeline initialization");
         }
     }
     LOG_INFO("adapter: %s (%.0f MB VRAM)", caps_.adapterName.c_str(),''')
@@ -69,7 +69,7 @@ bool ArcSkipSceneRtShadows(Dx12Context& ctx) {
 replace('src/render/Passes.cpp',
         '    if (RtPipelinesSupported(ctx)) {\n        const ShaderDefines rtDefines = {{"RT_SHADOWS", "1"}};',
         '''    if (RtPipelinesSupported(ctx) && ArcSkipSceneRtShadows(ctx)) {
-        LOG_WARN("ARC FIX V5: skipping Scene RT shadow graphics PSOs; compute DXR remains enabled");
+        LOG_WARN("ARC FIX V6: skipping Scene RT shadow graphics PSOs; compute DXR remains enabled");
     }
     if (RtPipelinesSupported(ctx) && !ArcSkipSceneRtShadows(ctx)) {
         const ShaderDefines rtDefines = {{"RT_SHADOWS", "1"}};''')
@@ -137,7 +137,30 @@ replace('src/render/ShaderCompiler.cpp',
         "#include <mutex>\n#include <string_view>")
 replace('src/render/ShaderCompiler.cpp',
         "    keep.push_back(L\"-O3\");",
-        "    const int arcOpt = ArcRtShadowOpt(target, defines);\n    if (arcOpt != 3) LOG_INFO(\"ARC FIX V5: DXC optimization O%d for %s:%s\", arcOpt, PathToUtf8(file.filename()).c_str(), entry);\n    keep.push_back(arcOpt == 0 ? L\"-Od\" : arcOpt == 1 ? L\"-O1\" : arcOpt == 2 ? L\"-O2\" : L\"-O3\");")
+        "    const int arcOpt = ArcRtShadowOpt(target, defines);\n    if (arcOpt != 3) LOG_INFO(\"ARC FIX V6: DXC optimization O%d for %s:%s\", arcOpt, PathToUtf8(file.filename()).c_str(), entry);\n    keep.push_back(arcOpt == 0 ? L\"-Od\" : arcOpt == 1 ? L\"-O1\" : arcOpt == 2 ? L\"-O2\" : L\"-O3\");")
 replace('src/render/ShaderCompiler.cpp',
         "    h = Fnv(h, key.data(), key.size());",
         "    h = Fnv(h, key.data(), key.size());\n    if (dxc) {\n        const int arcOpt = ArcRtShadowOpt(target, defines);\n        if (arcOpt != 3) {\n            const std::string optKey = \"|arc-dxc-opt=\" + std::to_string(arcOpt);\n            h = Fnv(h, optKey.data(), optKey.size());\n        }\n    }")
+
+# V6: isolate heavy scene pixel shader ray queries with compile-time switches.
+replace("shaders/mmd.hlsl",
+        "#ifdef RT_SHADOWS\n// The RT glass branch",
+        "#ifdef RT_SHADOWS\n#ifndef ARC_RT_SKY_GLASS\n// The RT glass branch")
+replace("shaders/mmd.hlsl",
+        "    return ReflectHitRadiance(hit, R);\n}\n#endif\n\nstruct VSIn",
+        "    return ReflectHitRadiance(hit, R);\n}\n#else\n// ARC compatibility: avoid the complex per-pixel hit-radiance ray for glass.\nfloat3 GlassReflection(float3 wp, float3 n, float3 ng, float3 V) {\n    float3 R = reflect(-V, n);\n    if (dot(R, ng) <= 0.0) R = reflect(-V, ng);\n    return SkyColor(R);\n}\n#endif\n#endif\n\nstruct VSIn")
+replace("shaders/mmd.hlsl",
+        "#ifdef RT_SHADOWS\n// Two cone-jittered rays toward the sun",
+        "#ifdef RT_SHADOWS\nfloat3 ArcSceneShadowVisibility(float3 origin, float3 dir, float tMax, uint mask) {\n#ifdef ARC_RT_SIMPLE_SHADOW\n    float vis = TraceShadowRayMasked(origin, dir, tMax, mask);\n    return float3(vis, vis, vis);\n#else\n    return TraceShadowRayTinted(origin, dir, tMax, mask);\n#endif\n}\n// Two cone-jittered rays toward the sun")
+replace("shaders/mmd.hlsl",
+        "TraceShadowRayTinted(origin, SampleCone",
+        "ArcSceneShadowVisibility(origin, SampleCone")
+replace("shaders/mmd.hlsl",
+        "TraceShadowRayTinted(origin, rayDir, max(rayDist",
+        "ArcSceneShadowVisibility(origin, rayDir, max(rayDist")
+replace("shaders/mmd.hlsl",
+        "TraceShadowRayTinted(origin, rayDir, max(dist",
+        "ArcSceneShadowVisibility(origin, rayDir, max(dist")
+replace("src/render/ShaderCompiler.cpp",
+        "    return Cached(true, file, entry, target, defines, errors);",
+        "    if (file.filename() == L\"mmd.hlsl\" && std::string_view(target) == \"ps_6_5\" &&\n        std::any_of(defines.begin(), defines.end(), [](const auto& d) { return d.first == \"RT_SHADOWS\" && d.second == \"1\"; })) {\n        char full[8] = {};\n        if (GetEnvironmentVariableA(\"MMDX12_ARC_FULL_SHADOWS\", full, sizeof(full)) == 1 && full[0] == '1') {\n            char mode[8] = {};\n            const DWORD len = GetEnvironmentVariableA(\"MMDX12_ARC_RT_MODE\", mode, sizeof(mode));\n            const char m = len == 1 && mode[0] >= '1' && mode[0] <= '4' ? mode[0] : '1';\n            ShaderDefines adjusted = defines;\n            if (m == '1' || m == '3') adjusted.push_back({\"ARC_RT_SIMPLE_SHADOW\", \"1\"});\n            if (m == '1' || m == '2') adjusted.push_back({\"ARC_RT_SKY_GLASS\", \"1\"});\n            LOG_INFO(\"ARC FIX V6: scene RT mode %c for %s\", m, entry);\n            return Cached(true, file, entry, target, adjusted, errors);\n        }\n    }\n    return Cached(true, file, entry, target, defines, errors);")
