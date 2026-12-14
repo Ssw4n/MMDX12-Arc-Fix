@@ -1,0 +1,50 @@
+name: MMDX12 3.5.0 Arc Fix
+on:
+  push:
+    branches: [main]
+    paths: ['patch.py', '.github/workflows/arc-build.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: arc-build-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  build:
+    runs-on: windows-2025
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: digital8150/MMDX12
+          ref: v3.5.0
+          path: upstream
+          persist-credentials: false
+      - name: Apply diagnostic patch
+        run: python patch.py upstream
+      - uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756
+        with:
+          arch: x64
+      - name: Install Ninja
+        run: python -m pip install ninja
+      - name: Configure
+        run: cmake -S upstream -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+      - name: Build Windows executable
+        run: cmake --build build --target MMDX12
+      - name: Package executable and license
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force out | Out-Null
+          Copy-Item build/bin/MMDX12.exe out/MMDX12.exe
+          Copy-Item upstream/LICENSE out/LICENSE.txt
+          Copy-Item PATCH-NOTES.txt out/PATCH-NOTES.txt
+          (Get-FileHash out/MMDX12.exe -Algorithm SHA256).Hash | Set-Content out/SHA256.txt
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: MMDX12-3.5.0-Arc-Fix
+          path: out/
+          if-no-files-found: error
+          retention-days: 7
