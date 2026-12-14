@@ -23,9 +23,9 @@ replace('src/render/Dx12Context.cpp',
         const DWORD length = GetEnvironmentVariableA("MMDX12_ARC_DXR", enableDxr, sizeof(enableDxr));
         if (length == 1 && enableDxr[0] == '0') {
             caps_.raytracingTier = D3D12_RAYTRACING_TIER_NOT_SUPPORTED;
-            LOG_WARN("ARC FIX V6: DXR disabled by safe-mode override");
+            LOG_WARN("ARC FIX V7: DXR disabled by safe-mode override");
         } else {
-            LOG_WARN("ARC FIX V6: DXR enabled; serial pipeline initialization");
+            LOG_WARN("ARC FIX V7: DXR enabled; serial pipeline initialization");
         }
     }
     LOG_INFO("adapter: %s (%.0f MB VRAM)", caps_.adapterName.c_str(),''')
@@ -69,7 +69,7 @@ bool ArcSkipSceneRtShadows(Dx12Context& ctx) {
 replace('src/render/Passes.cpp',
         '    if (RtPipelinesSupported(ctx)) {\n        const ShaderDefines rtDefines = {{"RT_SHADOWS", "1"}};',
         '''    if (RtPipelinesSupported(ctx) && ArcSkipSceneRtShadows(ctx)) {
-        LOG_WARN("ARC FIX V6: skipping Scene RT shadow graphics PSOs; compute DXR remains enabled");
+        LOG_WARN("ARC FIX V7: skipping Scene RT shadow graphics PSOs; compute DXR remains enabled");
     }
     if (RtPipelinesSupported(ctx) && !ArcSkipSceneRtShadows(ctx)) {
         const ShaderDefines rtDefines = {{"RT_SHADOWS", "1"}};''')
@@ -137,7 +137,7 @@ replace('src/render/ShaderCompiler.cpp',
         "#include <mutex>\n#include <string_view>")
 replace('src/render/ShaderCompiler.cpp',
         "    keep.push_back(L\"-O3\");",
-        "    const int arcOpt = ArcRtShadowOpt(target, defines);\n    if (arcOpt != 3) LOG_INFO(\"ARC FIX V6: DXC optimization O%d for %s:%s\", arcOpt, PathToUtf8(file.filename()).c_str(), entry);\n    keep.push_back(arcOpt == 0 ? L\"-Od\" : arcOpt == 1 ? L\"-O1\" : arcOpt == 2 ? L\"-O2\" : L\"-O3\");")
+        "    const int arcOpt = ArcRtShadowOpt(target, defines);\n    if (arcOpt != 3) LOG_INFO(\"ARC FIX V7: DXC optimization O%d for %s:%s\", arcOpt, PathToUtf8(file.filename()).c_str(), entry);\n    keep.push_back(arcOpt == 0 ? L\"-Od\" : arcOpt == 1 ? L\"-O1\" : arcOpt == 2 ? L\"-O2\" : L\"-O3\");")
 replace('src/render/ShaderCompiler.cpp',
         "    h = Fnv(h, key.data(), key.size());",
         "    h = Fnv(h, key.data(), key.size());\n    if (dxc) {\n        const int arcOpt = ArcRtShadowOpt(target, defines);\n        if (arcOpt != 3) {\n            const std::string optKey = \"|arc-dxc-opt=\" + std::to_string(arcOpt);\n            h = Fnv(h, optKey.data(), optKey.size());\n        }\n    }")
@@ -163,4 +163,31 @@ replace("shaders/mmd.hlsl",
         "ArcSceneShadowVisibility(origin, rayDir, max(dist")
 replace("src/render/ShaderCompiler.cpp",
         "    return Cached(true, file, entry, target, defines, errors);",
-        "    if (file.filename() == L\"mmd.hlsl\" && std::string_view(target) == \"ps_6_5\" &&\n        std::any_of(defines.begin(), defines.end(), [](const auto& d) { return d.first == \"RT_SHADOWS\" && d.second == \"1\"; })) {\n        char full[8] = {};\n        if (GetEnvironmentVariableA(\"MMDX12_ARC_FULL_SHADOWS\", full, sizeof(full)) == 1 && full[0] == '1') {\n            char mode[8] = {};\n            const DWORD len = GetEnvironmentVariableA(\"MMDX12_ARC_RT_MODE\", mode, sizeof(mode));\n            const char m = len == 1 && mode[0] >= '1' && mode[0] <= '4' ? mode[0] : '1';\n            ShaderDefines adjusted = defines;\n            if (m == '1' || m == '3') adjusted.push_back({\"ARC_RT_SIMPLE_SHADOW\", \"1\"});\n            if (m == '1' || m == '2') adjusted.push_back({\"ARC_RT_SKY_GLASS\", \"1\"});\n            LOG_INFO(\"ARC FIX V6: scene RT mode %c for %s\", m, entry);\n            return Cached(true, file, entry, target, adjusted, errors);\n        }\n    }\n    return Cached(true, file, entry, target, defines, errors);")
+        "    if (file.filename() == L\"mmd.hlsl\" && std::string_view(target) == \"ps_6_5\" &&\n        std::any_of(defines.begin(), defines.end(), [](const auto& d) { return d.first == \"RT_SHADOWS\" && d.second == \"1\"; })) {\n        char full[8] = {};\n        if (GetEnvironmentVariableA(\"MMDX12_ARC_FULL_SHADOWS\", full, sizeof(full)) == 1 && full[0] == '1') {\n            char mode[8] = {};\n            const DWORD len = GetEnvironmentVariableA(\"MMDX12_ARC_RT_MODE\", mode, sizeof(mode));\n            const char m = len == 1 && mode[0] >= '1' && mode[0] <= '4' ? mode[0] : '1';\n            ShaderDefines adjusted = defines;\n            if (m == '1' || m == '3') adjusted.push_back({\"ARC_RT_SIMPLE_SHADOW\", \"1\"});\n            if (m == '1' || m == '2') adjusted.push_back({\"ARC_RT_SKY_GLASS\", \"1\"});\n            LOG_INFO(\"ARC FIX V7: scene RT mode %c for %s\", m, entry);\n            return Cached(true, file, entry, target, adjusted, errors);\n        }\n    }\n    return Cached(true, file, entry, target, defines, errors);")
+
+# V7: native Intel-only default, no environment variables required.
+(root / 'src/render/ArcCompat.h').write_text("#pragma once\n#include <windows.h>\n#include <atomic>\n\nnamespace mmdx::arc_compat {\n// Set by device initialization before any render-pipeline workers start.\n// The default compatibility mode is specific to Intel, not other vendors.\ninline std::atomic<bool> intelAdapter{false};\n\ninline bool SceneRtEnabled() {\n    if (!intelAdapter.load(std::memory_order_relaxed)) return false;\n    char value[8] = {};\n    // Native default: use the V6 scene RT path; explicit 0 restores V5 hybrid.\n    return GetEnvironmentVariableA(\"MMDX12_ARC_FULL_SHADOWS\", value, sizeof(value)) != 1 || value[0] != '0';\n}\n} // namespace mmdx::arc_compat\n", encoding='utf-8')
+replace("src/render/Dx12Context.cpp",
+        "#include \"render/Dx12Context.h\"",
+        "#include \"render/Dx12Context.h\"\n#include \"render/ArcCompat.h\"")
+replace("src/render/Dx12Context.cpp",
+        "    // Experimental workaround: avoid creating optional DXR pipelines on Intel GPUs.\n    if (caps_.vendorId == 0x8086) {",
+        "    // Configure the Intel-only native compatibility path before pipeline startup.\n    arc_compat::intelAdapter.store(caps_.vendorId == 0x8086, std::memory_order_relaxed);\n    if (caps_.vendorId == 0x8086) {")
+replace("src/render/Dx12Context.cpp",
+        "            LOG_WARN(\"ARC FIX V7: DXR enabled; serial pipeline initialization\");",
+        "            LOG_INFO(\"ARC FIX V7: DXR enabled; %s; serial pipeline initialization\",\n                arc_compat::SceneRtEnabled() ? \"native scene RT compatibility\" : \"hybrid fallback\");")
+replace("src/render/Passes.cpp",
+        "#include \"render/PassCommon.h\"",
+        "#include \"render/PassCommon.h\"\n#include \"render/ArcCompat.h\"")
+replace("src/render/Passes.cpp",
+        "    char value[8] = {};\n    return GetEnvironmentVariableA(\"MMDX12_ARC_FULL_SHADOWS\", value, sizeof(value)) != 1 || value[0] != '1';",
+        "    return !arc_compat::SceneRtEnabled();")
+replace("src/render/ShaderCompiler.cpp",
+        "#include \"render/RenderPass.h\"",
+        "#include \"render/RenderPass.h\"\n#include \"render/ArcCompat.h\"")
+replace("src/render/ShaderCompiler.cpp",
+        "    char full[8] = {};\n    if (GetEnvironmentVariableA(\"MMDX12_ARC_FULL_SHADOWS\", full, sizeof(full)) != 1 || full[0] != '1')\n        return 3;",
+        "    if (!arc_compat::SceneRtEnabled()) return 3;")
+replace("src/render/ShaderCompiler.cpp",
+        "        char full[8] = {};\n        if (GetEnvironmentVariableA(\"MMDX12_ARC_FULL_SHADOWS\", full, sizeof(full)) == 1 && full[0] == '1') {",
+        "        if (arc_compat::SceneRtEnabled()) {")
