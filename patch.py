@@ -98,3 +98,32 @@ replace('src/render/Passes.cpp',
         '''!pc.view.models.empty() && (pc.path == RenderPath::Raster ||
                           (pc.path == RenderPath::RayTraced && ArcSkipSceneRtShadows(pc.ctx)) ||
                           (pc.settings.volumetric && !pc.offscreen));''')
+
+# UI font paths: use native paths for existence checks, UTF-8 for ImGui file API.
+replace('src/app/UiKit.cpp',
+        "#include \"core/I18n.h\"",
+        "#include \"core/I18n.h\"\n#include \"core/TextUtil.h\"\n#include \"core/Log.h\"")
+replace('src/app/UiKit.cpp',
+        "const std::string icons = (fontDir / L\"Phosphor.ttf\").string();",
+        "const auto icons = fontDir / L\"Phosphor.ttf\";")
+replace('src/app/UiKit.cpp',
+        "const std::string iconsFill = (fontDir / L\"Phosphor-Fill.ttf\").string();",
+        "const auto iconsFill = fontDir / L\"Phosphor-Fill.ttf\";")
+replace('src/app/UiKit.cpp',
+        "const std::string path = (fontDir / files[i]).string();",
+        "const auto path = fontDir / files[i];")
+replace('src/app/UiKit.cpp',
+        "io.Fonts->AddFontFromFileTTF(path.c_str(), size::Body, &base)",
+        "io.Fonts->AddFontFromFileTTF(PathToUtf8(path).c_str(), size::Body, &base)")
+replace('src/app/UiKit.cpp',
+        "const std::string& iconFile = i == 2 ? iconsFill : icons;",
+        "const auto& iconFile = i == 2 ? iconsFill : icons;")
+replace('src/app/UiKit.cpp',
+        "            io.Fonts->AddFontFromFileTTF(iconFile.c_str(), size::Body, &ic);\n        }",
+        "            if (!io.Fonts->AddFontFromFileTTF(PathToUtf8(iconFile).c_str(), size::Body, &ic)) {\n                LOG_WARN(\"ARC FIX: cannot load icon font %s\", PathToUtf8(iconFile).c_str());\n                ok = false;\n            }\n        } else {\n            LOG_WARN(\"ARC FIX: missing icon font %s\", PathToUtf8(iconFile).c_str());\n            ok = false;\n        }")
+replace('src/app/UiKit.cpp',
+        "const std::string noto = (fontDir / (std::string(sc ? \"NotoSansCJKsc-\" : \"NotoSansCJKjp-\") +\n                                                 (i == 0 ? \"Regular.otf\" : \"Bold.otf\"))).string();",
+        "const auto noto = fontDir / (std::string(sc ? \"NotoSansCJKsc-\" : \"NotoSansCJKjp-\") +\n                                                 (i == 0 ? \"Regular.otf\" : \"Bold.otf\"));")
+replace('src/app/UiKit.cpp',
+        "io.Fonts->AddFontFromFileTTF(noto.c_str(), size::Body, &merge);",
+        "io.Fonts->AddFontFromFileTTF(PathToUtf8(noto).c_str(), size::Body, &merge);")
