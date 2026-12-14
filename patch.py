@@ -21,11 +21,11 @@ replace('src/render/Dx12Context.cpp',
     if (caps_.vendorId == 0x8086) {
         char enableDxr[8] = {};
         const DWORD length = GetEnvironmentVariableA("MMDX12_ARC_DXR", enableDxr, sizeof(enableDxr));
-        if (length == 1 && enableDxr[0] == '1') {
-            LOG_WARN("ARC FIX V3: experimental DXR enabled; serial pipeline initialization");
-        } else {
+        if (length == 1 && enableDxr[0] == '0') {
             caps_.raytracingTier = D3D12_RAYTRACING_TIER_NOT_SUPPORTED;
-            LOG_WARN("ARC FIX V3: DXR disabled (set MMDX12_ARC_DXR=1 to test)");
+            LOG_WARN("ARC FIX V5: DXR disabled by safe-mode override");
+        } else {
+            LOG_WARN("ARC FIX V5: DXR enabled; serial pipeline initialization");
         }
     }
     LOG_INFO("adapter: %s (%.0f MB VRAM)", caps_.adapterName.c_str(),''')
@@ -69,7 +69,7 @@ bool ArcSkipSceneRtShadows(Dx12Context& ctx) {
 replace('src/render/Passes.cpp',
         '    if (RtPipelinesSupported(ctx)) {\n        const ShaderDefines rtDefines = {{"RT_SHADOWS", "1"}};',
         '''    if (RtPipelinesSupported(ctx) && ArcSkipSceneRtShadows(ctx)) {
-        LOG_WARN("ARC FIX V3: skipping Scene RT shadow graphics PSOs; compute DXR remains enabled");
+        LOG_WARN("ARC FIX V5: skipping Scene RT shadow graphics PSOs; compute DXR remains enabled");
     }
     if (RtPipelinesSupported(ctx) && !ArcSkipSceneRtShadows(ctx)) {
         const ShaderDefines rtDefines = {{"RT_SHADOWS", "1"}};''')
@@ -127,3 +127,17 @@ replace('src/app/UiKit.cpp',
 replace('src/app/UiKit.cpp',
         "io.Fonts->AddFontFromFileTTF(noto.c_str(), size::Body, &merge);",
         "io.Fonts->AddFontFromFileTTF(PathToUtf8(noto).c_str(), size::Body, &merge);")
+
+# V5: test lower DXC optimization on RT shadow pixel shaders; separate cache keys.
+replace('src/render/ShaderCompiler.cpp',
+        "namespace mmdx {\n\nstatic ComPtr<ID3DBlob> CompileShaderDxcUncached",
+        "namespace mmdx {\n\n// Experimental DXC optimizer workaround for the original RT shadow graphics shaders.\n// Only enabled by the explicit full-shadow test; other shaders keep the upstream settings.\nstatic int ArcRtShadowOpt(const char* target, const ShaderDefines& defines) {\n    char full[8] = {};\n    if (GetEnvironmentVariableA(\"MMDX12_ARC_FULL_SHADOWS\", full, sizeof(full)) != 1 || full[0] != '1')\n        return 3;\n    if (std::string_view(target) != \"ps_6_5\" ||\n        !std::any_of(defines.begin(), defines.end(), [](const auto& d) { return d.first == \"RT_SHADOWS\" && d.second == \"1\"; }))\n        return 3;\n    char opt[8] = {};\n    if (GetEnvironmentVariableA(\"MMDX12_ARC_DXC_OPT\", opt, sizeof(opt)) == 1 && opt[0] >= '0' && opt[0] <= '3')\n        return opt[0] - '0';\n    return 1;\n}\n\nstatic ComPtr<ID3DBlob> CompileShaderDxcUncached")
+replace('src/render/ShaderCompiler.cpp',
+        "#include <mutex>",
+        "#include <mutex>\n#include <string_view>")
+replace('src/render/ShaderCompiler.cpp',
+        "    keep.push_back(L\"-O3\");",
+        "    const int arcOpt = ArcRtShadowOpt(target, defines);\n    if (arcOpt != 3) LOG_INFO(\"ARC FIX V5: DXC optimization O%d for %s:%s\", arcOpt, PathToUtf8(file.filename()).c_str(), entry);\n    keep.push_back(arcOpt == 0 ? L\"-Od\" : arcOpt == 1 ? L\"-O1\" : arcOpt == 2 ? L\"-O2\" : L\"-O3\");")
+replace('src/render/ShaderCompiler.cpp',
+        "    h = Fnv(h, key.data(), key.size());",
+        "    h = Fnv(h, key.data(), key.size());\n    if (dxc) {\n        const int arcOpt = ArcRtShadowOpt(target, defines);\n        if (arcOpt != 3) {\n            const std::string optKey = \"|arc-dxc-opt=\" + std::to_string(arcOpt);\n            h = Fnv(h, optKey.data(), optKey.size());\n        }\n    }")
