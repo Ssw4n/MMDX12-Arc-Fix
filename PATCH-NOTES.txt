@@ -1,4 +1,4 @@
-MMDX12 3.5.0 Arc Fix V9 - unofficial Intel compatibility build
+MMDX12 3.5.0 Arc Fix V10 - unofficial Intel compatibility build
 Upstream: https://github.com/digital8150/MMDX12/tree/v3.5.0
 MIT (copyright 2026 digital8150).
 
@@ -38,3 +38,5 @@ Use a short 1-2 second sample first. V7 is the known working fallback.
 V9 experimental facial animation in Studio: select a character, Properties -> Facial animation.
 Auto Lip Sync (audio RMS envelope, not phoneme recognition), Lip intensity, Auto Blink.
 Both are off by default, stored per character in project JSON. Existing nonzero mouth/eye VMD tracks and manual face edits take priority. Runtime-only layer; does not modify or export VMD keys. Deterministic timeline-based blinking and audio time with project offset. 2D and VR180 Studio exports use the same pose evaluation. Library playback has not been changed. Exact standard morph-name matching; unsupported models do not animate. No hardware testing in CI. Keep V8.1 backup.
+
+V10: Video format adds VR360 mono and experimental VR360 3D half top-bottom (left top). VR180 SBS preserved. Separate VR resolution selector up to 5760x2880 and 7680x3840, H.265/HEVC via Media Foundation (Main 8-bit), required for 6K/8K. System encoder and driver may reject high sizes or FPS; no silent codec fallback. 360 stereo uses face-local horizontal baselines and mono poles, may show disparity seams; not true omnidirectional stereo. Select 360 mono or 180 SBS for comfortable viewing. No VR metadata, GI or AV1 yet. Queue limited to one VR image; preview downscaled. V9 backup recommended. No GPU/encoder tests in CI.
