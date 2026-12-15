@@ -386,3 +386,50 @@ replace("src/app/VideoEncoder.cpp",
 replace("src/app/UiVideoDialog.cpp",
         "            ImGui::TextWrapped(\"Raster / RT / PT. GI and alpha unavailable. No automatic VR metadata.\");",
         "            ImGui::TextWrapped(\"Raster / RT / PT. GI and alpha unavailable. Automatic spherical V2 metadata; player support varies.\");")
+
+# V12: native Offline GI for VR180 and VR360, one pose per video frame.
+replace("src/app/VideoConfig.h",
+        "        if (vr180) { alpha = false; if (Gi()) renderer = (int)VideoRenderer::Raster; if (VrResolution() >= 4) hevc = true; }",
+        "        if (vr180) { alpha = false; if (VrResolution() >= 4) hevc = true; }")
+replace("src/app/App.h",
+        "        int vrFace = 0;",
+        "        int vrFace = 0;\n        bool vrGiFacePending = true; // begin a new GI job for this cube face")
+replace("src/render/OfflineRenderer.h",
+        "    bool exportAlpha = false;",
+        "    bool exportAlpha = false;\n    bool sphericalFace = false; // no face-local vignette or MME post chain")
+replace("src/render/RendererOffline.cpp",
+        "    if (jobWithMme.mmeEffects.empty()) jobWithMme.mmeEffects = settings_.mmeEffects;",
+        "    if (jobWithMme.mmeEffects.empty() && !jobWithMme.sphericalFace) jobWithMme.mmeEffects = settings_.mmeEffects;")
+replace("src/render/OfflineRenderer.cpp",
+        "                          (float)w, (float)h, 0.12f, (float)edgeLayers};",
+        "                          (float)w, (float)h, job.sphericalFace ? 0.0f : 0.12f, (float)edgeLayers};")
+replace("src/render/OfflineRenderer.cpp",
+        "    if (mme && !dataView) {",
+        "    if (mme && !dataView && !job.sphericalFace) {")
+replace("src/app/UiOffline.cpp",
+        "void App::RecordVr180Frame(ID3D12GraphicsCommandList* cmd) {\n    if (offline_.beginPending) {",
+        "void App::RecordVr180Frame(ID3D12GraphicsCommandList* cmd) {\n    const bool gi = offline_.video.Gi();\n    if (gi && !offline_.beginPending && !offline_.vrGiFacePending) {\n        renderer_.RenderOffline(cmd);\n        return;\n    }\n    if (gi && !renderer_.OfflineReady()) {\n        renderer_.ClearBackBuffer(cmd);\n        if (!renderer_.OfflineSupported()) {\n            LOG_ERROR(\"VR GI: offline renderer unavailable\");\n            toast_ = {\"VR GI unavailable\", \"\", {}, true, timeSeconds_ + 8.0};\n            offline_.cancelRequested = true;\n        }\n        return;\n    }\n    if (offline_.beginPending) {")
+replace("src/app/UiOffline.cpp",
+        "        offline_.vrFace = 0;\n        offline_.iter = 0;",
+        "        offline_.vrFace = 0;\n        offline_.vrGiFacePending = true;\n        offline_.iter = 0;")
+replace("src/app/UiOffline.cpp",
+        "    view.ptPassIndex = offline_.iter;\n    renderer_.Render(cmd, view);\n}\n\nvoid App::AfterVr180Frame() {",
+        "    view.ptPassIndex = offline_.iter;\n    if (gi) {\n        OfflineJobDesc jd = MakeJobDesc(options_, settings_, cfg, true, true);\n        jd.width = jd.height = vr180::FaceSize(cfg.VrResolution());\n        jd.sphericalFace = true;\n        jd.dof = false;\n        jd.bloom = false;\n        jd.bloomConvolution = false;\n        jd.volumetric = false;\n        jd.effects.clear();\n        jd.mmeEffects.clear();\n        jd.exportAlpha = false;\n        jd.debugView = OfflineDebug::None;\n        jd.sceneTime = view.sceneTime;\n        jd.effectReset = true;\n        // The same posed models are uploaded above; no additional physics step per face.\n        // BeginOffline waits for the GPU and starts a fresh irradiance cache and accumulation.\n        renderer_.CancelOffline();\n        if (!renderer_.BeginOffline(cmd, view, jd) || renderer_.OfflineStatus().phase == OfflinePhase::Idle) {\n            LOG_ERROR(\"VR GI: failed to begin face %d\", offline_.vrFace);\n            toast_ = {\"VR GI face initialization failed\", \"\", {}, true, timeSeconds_ + 8.0};\n            renderer_.ClearBackBuffer(cmd);\n            offline_.cancelRequested = true;\n            return;\n        }\n        offline_.vrGiFacePending = false;\n        LOG_INFO(\"VR GI: frame %d/%d face %d/%d (%ux%u, %u-%u samples)\",\n                 offline_.frame + 1, offline_.frameCount, offline_.vrFace + 1,\n                 vr180::ViewCount(cfg.vrLayout), jd.width, jd.height, jd.minSamples, jd.maxSamples);\n        return;\n    }\n    renderer_.Render(cmd, view);\n}\n\nvoid App::AfterVr180Frame() {")
+replace("src/app/UiOffline.cpp",
+        "    if (++offline_.iter < offline_.iterCount) return;\n    ImageRGBA8 face;\n    if (!renderer_.ReadFinalImage(face, false) || face.Empty() ||",
+        "    const bool gi = offline_.video.Gi();\n    if (gi) {\n        if (offline_.vrGiFacePending || renderer_.OfflineStatus().phase != OfflinePhase::Done) return;\n    } else if (++offline_.iter < offline_.iterCount) return;\n    ImageRGBA8 face;\n    const bool read = gi ? renderer_.ReadOfflineImage(face, false) : renderer_.ReadFinalImage(face, false);\n    if (!read || face.Empty() ||")
+replace("src/app/UiOffline.cpp",
+        "        LOG_ERROR(\"VR180: face readback failed\");\n        toast_ = {\"VR180 face readback failed\", \"\", {}, true, timeSeconds_ + 8.0};",
+        "        LOG_ERROR(\"VR: face readback failed\");\n        toast_ = {\"VR face readback failed\", \"\", {}, true, timeSeconds_ + 8.0};\n        if (gi) renderer_.CancelOffline();")
+replace("src/app/UiOffline.cpp",
+        "    offline_.vrFaces[offline_.vrFace++] = std::move(face);\n    offline_.iter = 0;",
+        "    offline_.vrFaces[offline_.vrFace++] = std::move(face);\n    if (gi) { renderer_.CancelOffline(); offline_.vrGiFacePending = true; }\n    offline_.iter = 0;")
+replace("src/app/UiOffline.cpp",
+        "    for (auto& f : offline_.vrFaces) f = ImageRGBA8{};\n    const double sec =",
+        "    for (auto& f : offline_.vrFaces) f = ImageRGBA8{};\n    offline_.vrFace = 0;\n    const double sec =")
+replace("src/app/UiOffline.cpp",
+        "        pr.fraction = offline_.iterCount > 0 ? (float)offline_.iter / (float)offline_.iterCount : 0.0f;\n    }",
+        "        pr.fraction = offline_.iterCount > 0 ? (float)offline_.iter / (float)offline_.iterCount : 0.0f;\n    }\n    if (video && offline_.video.vr180) {\n        const int views = vr180::ViewCount(offline_.video.vrLayout);\n        const float local = offline_.beginPending || (!offline_.realtime && offline_.vrGiFacePending) ? 0.0f : pr.fraction;\n        pr.fraction = std::clamp((float(offline_.vrFace) + local) / float(views), 0.0f, 1.0f);\n    }")
+replace("src/app/UiVideoDialog.cpp",
+        "            ImGui::TextWrapped(\"Raster / RT / PT. GI and alpha unavailable. Automatic spherical V2 metadata; player support varies.\");",
+        "            ImGui::TextWrapped(\"Raster / RT / PT / Offline GI. Alpha unavailable. Automatic spherical V2 metadata; player support varies.\");\n            if (cfg.Gi()) ImGui::TextWrapped(\"VR GI: independent adaptive sampling per face. Motion blur, DoF and face-local post effects disabled. Start with a short low-resolution draft.\");")
