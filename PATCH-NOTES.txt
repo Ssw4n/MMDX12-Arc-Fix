@@ -1,4 +1,4 @@
-MMDX12 3.5.0 Arc Fix V11 - unofficial Intel compatibility build
+MMDX12 3.5.0 Arc Fix V12 - unofficial Intel compatibility build
 Upstream: https://github.com/digital8150/MMDX12/tree/v3.5.0
 MIT (copyright 2026 digital8150).
 
@@ -42,3 +42,5 @@ Both are off by default, stored per character in project JSON. Existing nonzero 
 V10: Video format adds VR360 mono and experimental VR360 3D half top-bottom (left top). VR180 SBS preserved. Separate VR resolution selector up to 5760x2880 and 7680x3840, H.265/HEVC via Media Foundation (Main 8-bit), required for 6K/8K. System encoder and driver may reject high sizes or FPS; no silent codec fallback. 360 stereo uses face-local horizontal baselines and mono poles, may show disparity seams; not true omnidirectional stereo. Select 360 mono or 180 SBS for comfortable viewing. No VR metadata, GI or AV1 yet. Queue limited to one VR image; preview downscaled. V9 backup recommended. No GPU/encoder tests in CI.
 
 V11: automatic Spherical Video V2 metadata (st3d, sv3d/equi) in VR MP4 files, no re-encoding. VR180 uses 25% left/right crop bounds, VR360 mono/TB use full sphere. Metadata is written to a sibling temporary copy then replaces the original; requires additional free disk space. On metadata failure the original MP4 remains usable, check log for VR META. Standard H264/HEVC nonfragmented MP4 only; player support varies. Not Google VR180 mesh format or spatial audio. V10.1 inline controls preserved. Hardware playback not tested.
+
+V12: Offline GI available in all VR formats using native BeginOffline/RenderOffline/ReadOfflineImage for each face. Pose advances once per video frame; adaptive samples, bounces and irradiance prepass from quality preset. Face-local bloom, DoF, volumetric, MME/post stack, vignette and motion blur disabled in VR GI; geometry/material lighting preserved. Combined face progress. 6K/8K still encoder/VRAM dependent, GI is very slow. Use draft and 1440x720 for first short test. No GPU runtime tests in CI. V11 is known launchable backup.
