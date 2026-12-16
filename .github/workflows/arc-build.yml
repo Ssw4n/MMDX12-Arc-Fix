@@ -28,6 +28,13 @@ jobs:
       - uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756
         with:
           arch: x64
+      - name: Test V14 vocal features
+        shell: pwsh
+        run: |
+          cl /nologo /std:c++17 /EHsc /O2 /Iupstream/src upstream/tools/arc_v14_vocal_test.cpp /Fe:arc_v14_vocal_test.exe
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          .\arc_v14_vocal_test.exe
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Install Ninja
         run: python -m pip install ninja
       - name: Configure

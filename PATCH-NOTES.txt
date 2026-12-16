@@ -1,4 +1,4 @@
-MMDX12 3.5.0 Arc Fix V12 - unofficial Intel compatibility build
+MMDX12 3.5.0 Arc Fix V14 - unofficial Intel compatibility build
 Upstream: https://github.com/digital8150/MMDX12/tree/v3.5.0
 MIT (copyright 2026 digital8150).
 
@@ -46,3 +46,27 @@ V11: automatic Spherical Video V2 metadata (st3d, sv3d/equi) in VR MP4 files, no
 V12: Offline GI available in all VR formats using native BeginOffline/RenderOffline/ReadOfflineImage for each face. Pose advances once per video frame; adaptive samples, bounces and irradiance prepass from quality preset. Face-local bloom, DoF, volumetric, MME/post stack, vignette and motion blur disabled in VR GI; geometry/material lighting preserved. Combined face progress. 6K/8K still encoder/VRAM dependent, GI is very slow. Use draft and 1440x720 for first short test. No GPU runtime tests in CI. V11 is known launchable backup.
 
 V13: experimental native AV1 MP4 via Media Foundation. Select AV1 (HW) in Video codec; 6K/8K allow HEVC or AV1. Hardware encoder enumerated before starting; selected video MFT must expose a hardware device URL, otherwise explicit error. Strict verification may reject usable drivers. Windows/driver MFT registration and MP4 sink support required. No silent software/codec fallback, no oneVPL backend yet. VR metadata supports av01/av1C. Codec setting saved. CI does not verify GPU encoding. V12 backup.
+
+
+V14 Animation & Raster Quality (experimental, all new switches default off):
+- Studio character Properties > Facial animation > Auto Lip Sync > Vocal Focus / 5 vowels.
+  Local 16 kHz stereo analysis: center/side spectral mask, harmonic confidence and
+  five approximate vowel formant templates; asynchronous RAM cache, deterministic timeline
+  smoothing and audio offset. Original amplitude mode remains available. Manual and VMD
+  facial tracks still take precedence. No model download, cloud, dependency or stem file.
+  This is heuristic vocal emphasis, NOT isolated vocal stems or phoneme recognition;
+  centered pitched instruments can activate the mouth, and off-center voices can be missed.
+- Studio Physics > High precision physics (V14): Bullet 240 Hz and at least 24 solver
+  iterations, doubled substep caps to preserve existing simulated-time budgets. Applies
+  to character rigid bodies in Studio preview, export, physics bake and Play (not benchmarks).
+  PMX constraints, wind, gravity and collision groups remain intact. Global INI setting;
+  switching resets simulation. CPU cost increases; not a new cloth solver.
+- Studio Render > High quality raster lighting: at least 4096 cascade shadow maps,
+  1024 spot maps and increased point shadow budget. High quality raster edges: minimum
+  4x MSAA when supported; skipped with an active upscaler. Separate global INI settings;
+  these overrides do not apply to RT/PT or offline GI. More GPU memory/time may be needed.
+- V13 AV1 and V8-V12 VR/metadata/GI code retained; original RT logic unchanged by V14.
+- CI tests synthetic silence, stereo side rejection, centered harmonics, bounds and
+  deterministic DSP output, then compiles Windows executable. Physical simulation,
+  actual vocal tracks, GPU/render/VR/AV1 behavior still need user hardware tests.
+- Keep V13 backup; install matching executable and mmd.hlsl as before.

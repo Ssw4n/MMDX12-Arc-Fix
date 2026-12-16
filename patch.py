@@ -483,3 +483,134 @@ replace("src/app/VideoEncoder.cpp",
 replace("src/app/VideoEncoder.cpp",
         "desc.width, desc.height, desc.fps, desc.hevc ? \"HEVC\" : \"H264\", impl.hasAudio ? \"yes\" : \"no\");",
         "desc.width, desc.height, desc.fps, CodecName(desc), impl.hasAudio ? \"yes\" : \"no\");")
+
+# V14: local vocal feature extraction, optional high-quality physics and raster quality.
+(root / "src/audio/VocalFeatures.h").write_text("#pragma once\n// Local stereo-center / harmonic vocal feature extraction, not neural stem separation.\n#include <algorithm>\n#include <array>\n#include <cmath>\n#include <complex>\n\nnamespace mmdx::vocal {\nconstexpr int kSampleRate=16000, kHop=640, kRate=25, kFft=1024;\nusing Frame=std::array<float,5>; // a i u e o\nusing Spectrum=std::array<std::complex<float>,kFft>;\ninline void Fft(Spectrum& a) {\n    for(int i=1,j=0;i<kFft;++i) {\n        int bit=kFft>>1;\n        for(;j&bit;bit>>=1) j^=bit;\n        j^=bit;\n        if(i<j) std::swap(a[i],a[j]);\n    }\n    for(int len=2;len<=kFft;len*=2) {\n        const float ang=-6.28318530718f/float(len);\n        const std::complex<float> step(std::cos(ang),std::sin(ang));\n        for(int i=0;i<kFft;i+=len) {\n            std::complex<float> w(1,0);\n            for(int j=0;j<len/2;++j) {\n                const auto u=a[i+j], v=a[i+j+len/2]*w;\n                a[i+j]=u+v; a[i+j+len/2]=u-v; w*=step;\n            }\n        }\n    }\n}\ninline Frame Analyze(const float* stereo,int count) {\n    Spectrum mid{},side{};\n    for(int i=0;i<count && i<kHop;++i) {\n        const float l=std::isfinite(stereo[2*i])?stereo[2*i]:0, r=std::isfinite(stereo[2*i+1])?stereo[2*i+1]:0;\n        const float w=0.5f-0.5f*std::cos(6.28318530718f*(i+0.5f)/kHop);\n        mid[i]=0.5f*(l+r)*w; side[i]=0.5f*(l-r)*w;\n    }\n    Fft(mid); Fft(side);\n    std::array<float,kFft/2> power{};\n    float sum=0;\n    for(int i=8;i<256;++i) { // 125 Hz - 4 kHz\n        const float m=std::norm(mid[i]), s=std::norm(side[i]);\n        const float mask=std::clamp((m-s*0.85f)/(m+s+1e-8f),0.0f,1.0f);\n        power[i]=m*mask*mask;\n        sum+=power[i];\n    }\n    if(sum<1e-6f) return {};\n    // Normalized autocorrelation via local mid-channel (voice pitches 75..400 Hz).\n    // Reject broad-band/percussive frames; retain soft consonants via timeline smoothing.\n    float best=0;\n    for(int lag=40;lag<=213;lag+=2) {\n        float cross=0,x2=0,y2=0;\n        for(int i=lag;i<count;++i) {\n            const float x=0.5f*(stereo[2*i]+stereo[2*i+1]);\n            const float y=0.5f*(stereo[2*(i-lag)]+stereo[2*(i-lag)+1]);\n            cross+=x*y; x2+=x*x; y2+=y*y;\n        }\n        best=std::max(best,cross/std::sqrt(x2*y2+1e-10f));\n    }\n    const float gate=std::clamp((best-0.25f)/0.55f,0.0f,1.0f);\n    const float rms=std::sqrt(2.0f*sum/(kFft*kHop*0.375f));\n    const float open=std::clamp((rms-0.003f)*7.0f,0.0f,1.0f)*gate;\n    // Gaussian formant templates, approximate vowel probabilities, not phoneme recognition.\n    constexpr float f1[]={750,300,350,500,500}, f2[]={1250,2300,850,1900,1000};\n    Frame weights{};\n    float total=0;\n    for(int v=0;v<5;++v) {\n        float a=0,b=0;\n        for(int i=12;i<225;++i) {\n            const float hz=float(i)*kSampleRate/kFft;\n            const float x=(hz-f1[v])/220.0f,y=(hz-f2[v])/350.0f;\n            a+=power[i]*std::exp(-0.5f*x*x);\n            b+=power[i]*std::exp(-0.5f*y*y);\n        }\n        weights[v]=std::sqrt((a+sum*0.003f)*(b+sum*0.003f));\n        total+=weights[v];\n    }\n    for(float& w:weights) w=w*open/std::max(total,1e-8f);\n    return weights;\n}\n} // namespace mmdx::vocal\n", encoding='utf-8')
+replace("src/audio/AudioPlayer.h",
+        "    static bool BuildWaveform(",
+        "    static bool BuildVocalFeatures(const std::filesystem::path& path, std::vector<float>& out);\n    static bool BuildWaveform(")
+replace("src/audio/AudioPlayer.cpp",
+        "#include \"audio/AudioPlayer.h\"",
+        "#include \"audio/AudioPlayer.h\"\n#include \"audio/VocalFeatures.h\"")
+replace("src/audio/AudioPlayer.cpp",
+        "bool AudioPlayer::IsLoaded() const",
+        "bool AudioPlayer::BuildVocalFeatures(const std::filesystem::path& path, std::vector<float>& out) {\n    out.clear();\n    if(path.empty()) return false;\n    ma_decoder_config cfg=ma_decoder_config_init(ma_format_f32,2,vocal::kSampleRate);\n    ma_decoder dec{};\n    if(ma_decoder_init_file_w(path.c_str(),&cfg,&dec)!=MA_SUCCESS) return false;\n    struct Guard { ma_decoder* d; ~Guard(){ma_decoder_uninit(d);} } guard{&dec};\n    std::array<float,vocal::kHop*2> buf{};\n    for(;;) {\n        ma_uint64 got=0;\n        const ma_result rr=ma_decoder_read_pcm_frames(&dec,buf.data(),vocal::kHop,&got);\n        if(rr!=MA_SUCCESS && rr!=MA_AT_END) {out.clear();return false;}\n        if(got) {\n            const auto v=vocal::Analyze(buf.data(),int(got));\n            out.insert(out.end(),v.begin(),v.end());\n        }\n        if(rr==MA_AT_END || got==0 || got<vocal::kHop) break;\n    }\n    return !out.empty();\n}\n\nbool AudioPlayer::IsLoaded() const")
+replace("src/anim/AutoFace.h",
+        "#include \"audio/AudioPlayer.h\"",
+        "#include \"audio/AudioPlayer.h\"\n#include \"audio/VocalFeatures.h\"")
+replace("src/anim/AutoFace.h",
+        "\"お\",\"オ\",\"oh\",\"o\"});",
+        "\"お\",\"オ\",\"oh\",\"o\",\"い\",\"イ\",\"i\",\"ih\",\"う\",\"ウ\",\"u\",\"ou\",\"え\",\"エ\",\"e\",\"ee\",\"vrc.v_ih\",\"vrc.v_ou\",\"vrc.v_ee\",\"vrc.v_oh\"});")
+replace("src/anim/AutoFace.h",
+        "} // namespace mmdx::autoface",
+        "inline void ApplyVocal(ModelInstance& inst,const BoundMotion* motion,float strength,\n                       const vocal::Frame& weights,bool manualMouth) {\n    if(manualMouth || HasAuthored(inst,motion,true)) return;\n    const auto& p=inst.Model();\n    int ids[]={Find(p,{\"あ\",\"ア\",\"a\",\"aa\",\"vrc.v_aa\",\"viseme_aa\"}),\n               Find(p,{\"い\",\"イ\",\"i\",\"ih\",\"vrc.v_ih\",\"viseme_ih\"}),\n               Find(p,{\"う\",\"ウ\",\"u\",\"ou\",\"vrc.v_ou\",\"viseme_ou\"}),\n               Find(p,{\"え\",\"エ\",\"e\",\"ee\",\"vrc.v_ee\",\"viseme_ee\"}),\n               Find(p,{\"お\",\"オ\",\"o\",\"oh\",\"vrc.v_oh\",\"viseme_oh\"})};\n    const int fallback=Mouth(p);\n    for(int& id:ids) if(id<0) id=fallback;\n    for(int i=0;i<5;++i) {\n        if(ids[i]<0) continue;\n        float w=weights[i];\n        for(int j=i+1;j<5;++j) if(ids[j]==ids[i]) {w+=weights[j];ids[j]=-1;}\n        if(w>0) inst.SetProceduralMorph(ids[i],std::clamp(w*strength,0.0f,1.0f));\n    }\n}\nclass VocalEnvelope {\n    std::filesystem::path path_,pending_;\n    std::future<std::vector<float>> future_;\n    std::vector<float> frames_;\n    bool running_=false;\n    void Collect(bool wait) {\n        if(!running_ || (!wait && future_.wait_for(std::chrono::seconds(0))!=std::future_status::ready)) return;\n        try {frames_=future_.get();} catch(...) {frames_.clear();}\n        path_=pending_; pending_.clear(); running_=false;\n        if(frames_.empty()) LOG_WARN(\"V14: vocal feature decode failed\");\n        else LOG_INFO(\"V14: vocal features ready (%zu frames)\",frames_.size()/5);\n    }\npublic:\n    vocal::Frame Sample(const std::filesystem::path& path,double sec,bool wait) {\n        Collect(wait);\n        if(path.empty()) return {};\n        if(path_!=path && !running_) {\n            pending_=path;\n            try {\n                future_=std::async(std::launch::async,[path] {\n                    std::vector<float> w;\n                    AudioPlayer::BuildVocalFeatures(path,w);\n                    return w;\n                });\n                running_=true;\n            } catch(...) {path_=path;frames_.clear();pending_.clear();}\n            Collect(wait);\n        }\n        vocal::Frame out{};\n        if(path_!=path || frames_.empty() || !std::isfinite(sec) || sec<0) return out;\n        const double pos=sec*vocal::kRate;\n        const size_t n=frames_.size()/5;\n        if(pos>=double(n)) return out;\n        const int64_t i=int64_t(pos);\n        const float frac=float(pos-double(i));\n        const auto get=[&](int64_t j,int v){return j>=0 && uint64_t(j)<n?frames_[size_t(j)*5+v]:0.0f;};\n        constexpr float kernel[]={1,2,3,2,1};\n        for(int v=0;v<5;++v)\n            for(int k=-2;k<=2;++k)\n                out[v]+=(get(i+k,v)*(1-frac)+get(i+k+1,v)*frac)*kernel[k+2]/9.0f;\n        return out;\n    }\n};\n} // namespace mmdx::autoface")
+replace("src/app/App.h",
+        "    autoface::AudioEnvelope faceEnvelope_;",
+        "    autoface::AudioEnvelope faceEnvelope_;\n    autoface::VocalEnvelope vocalEnvelope_;")
+replace("src/studio/StudioProject.h",
+        "    float lipStrength = 1.0f;",
+        "    bool vocalLipSync = false;\n    float lipStrength = 1.0f;")
+# Two StudioDoc model structs contain the V9 settings.
+p = root / "src/studio/StudioDoc.h"
+s = p.read_bytes()
+assert s.count(b"    float lipStrength = 1.0f;") == 2
+p.write_bytes(s.replace(b"    float lipStrength = 1.0f;", b"    bool vocalLipSync = false;\n    float lipStrength = 1.0f;"))
+replace("src/studio/StudioProject.cpp",
+        "            if (m.autoBlink) jm[\"autoBlink\"] = true;",
+        "            if (m.autoBlink) jm[\"autoBlink\"] = true;\n            if (m.vocalLipSync) jm[\"vocalLipSync\"] = true;")
+replace("src/studio/StudioProject.cpp",
+        "                pm.autoBlink = ReadBool(m, \"autoBlink\", false);",
+        "                pm.autoBlink = ReadBool(m, \"autoBlink\", false);\n                pm.vocalLipSync = ReadBool(m, \"vocalLipSync\", false);")
+replace("src/studio/StudioLoader.cpp",
+        "            m.autoBlink = pm.autoBlink;",
+        "            m.autoBlink = pm.autoBlink;\n            m.vocalLipSync = pm.vocalLipSync;")
+replace("src/app/UiStudioProject.cpp",
+        "        pm.autoBlink = m.autoBlink;",
+        "        pm.autoBlink = m.autoBlink;\n        pm.vocalLipSync = m.vocalLipSync;")
+replace("src/app/UiStudio.cpp",
+        "        sm->autoBlink = m.autoBlink;",
+        "        sm->autoBlink = m.autoBlink;\n        sm->vocalLipSync = m.vocalLipSync;")
+replace("src/app/UiStudio.cpp",
+        "const float env=m.autoLipSync && d.hasAudio",
+        "const float env=m.autoLipSync && !m.vocalLipSync && d.hasAudio")
+replace("src/app/UiStudio.cpp",
+        "        autoface::Apply(inst,m.bound.get(),m.autoLipSync,m.autoBlink,m.lipStrength,env,t,m.uid,manualMouth,manualEye);",
+        "        if (m.autoLipSync && m.vocalLipSync && d.hasAudio)\n            autoface::ApplyVocal(inst,m.bound.get(),m.lipStrength,\n                vocalEnvelope_.Sample(d.audioPath,t-d.audioOffset,offline_.mode!=OfflineMode::None),manualMouth);\n        autoface::Apply(inst,m.bound.get(),m.autoLipSync && !m.vocalLipSync,m.autoBlink,m.lipStrength,env,t,m.uid,manualMouth,manualEye);")
+replace("src/app/UiStudio.cpp",
+        "                if (m->autoLipSync) {\n                    changed |= SliderRow",
+        "                if (m->autoLipSync) {\n                    changed |= Switch(\"##vocallipsync\",\"Vocal Focus / 5 vowels\",&m->vocalLipSync,\"Local center-channel and harmonic analysis; approximate, not AI stem separation.\");\n                    changed |= SliderRow")
+replace("src/app/Settings.h",
+        "    bool physics = true;",
+        "    bool highPrecisionPhysics = false;\n    bool rasterHQShadows = false, rasterHQAA = false;\n    bool physics = true;")
+replace("src/app/Settings.cpp",
+        "        else if (key == \"physics\" && ParseBool(value, b)) physics = b;",
+        "        else if (key == \"physics\" && ParseBool(value, b)) physics = b;\n        else if (key == \"highPrecisionPhysics\" && ParseBool(value, b)) highPrecisionPhysics = b;\n        else if (key == \"rasterHQShadows\" && ParseBool(value, b)) rasterHQShadows = b;\n        else if (key == \"rasterHQAA\" && ParseBool(value, b)) rasterHQAA = b;")
+replace("src/app/Settings.cpp",
+        "    std::fprintf(f, \"physics=%d\\n\", physics ? 1 : 0);",
+        "    std::fprintf(f, \"physics=%d\\n\", physics ? 1 : 0);\n    std::fprintf(f, \"highPrecisionPhysics=%d\\nrasterHQShadows=%d\\nrasterHQAA=%d\\n\",\n                 highPrecisionPhysics ? 1 : 0, rasterHQShadows ? 1 : 0, rasterHQAA ? 1 : 0);")
+replace("src/anim/Physics.h",
+        "    void Step(const std::vector<DirectX::XMFLOAT4X4>& boneWorld, float dt, int maxSubsteps = 10);",
+        "    void Step(const std::vector<DirectX::XMFLOAT4X4>& boneWorld, float dt, int maxSubsteps = 10);\n    bool SetHighPrecision(bool enabled);")
+replace("src/anim/Physics.cpp",
+        "    btDiscreteDynamicsWorld world{&dispatcher, &broadphase, &solver, &config};",
+        "    btDiscreteDynamicsWorld world{&dispatcher, &broadphase, &solver, &config};\n    const int baseIterations = world.getSolverInfo().m_numIterations;\n    bool highPrecision = false;\n    float Substep() const { return highPrecision ? kSubstep * 0.5f : kSubstep; }\n    int Substeps(int n) const { return highPrecision ? n * 2 : n; }")
+replace("src/anim/Physics.cpp",
+        "void PhysicsWorld::Reset(",
+        "bool PhysicsWorld::SetHighPrecision(bool enabled) {\n    Impl& s=*impl_;\n    if(s.highPrecision==enabled) return false;\n    s.highPrecision=enabled;\n    s.world.getSolverInfo().m_numIterations=enabled?std::max(24,s.baseIterations):s.baseIterations;\n    return true;\n}\n\nvoid PhysicsWorld::Reset(")
+replace("src/anim/Physics.cpp",
+        "s.world.stepSimulation(1.0f / 60.0f, kMaxSubsteps, kSubstep);",
+        "s.world.stepSimulation(1.0f / 60.0f, s.Substeps(kMaxSubsteps), s.Substep());")
+replace("src/anim/Physics.cpp",
+        "s.world.stepSimulation(dt, maxSubsteps, kSubstep);",
+        "s.world.stepSimulation(dt, s.Substeps(maxSubsteps), s.Substep());")
+replace("src/anim/ModelInstance.h",
+        "    void SetPhysicsMaxSubsteps(int n)",
+        "    void SetHighPrecisionPhysics(bool enabled);\n    void SetPhysicsMaxSubsteps(int n)")
+replace("src/anim/ModelInstance.cpp",
+        "void ModelInstance::SetGravity(",
+        "void ModelInstance::SetHighPrecisionPhysics(bool enabled) {\n    if (physics_ && physics_->SetHighPrecision(enabled)) physicsResetPending_=true;\n}\n\nvoid ModelInstance::SetGravity(")
+replace("src/app/UiStudio.cpp",
+        "        inst.SetPhysicsMaxSubsteps(offline_.mode == OfflineMode::None ? 4 : 10);",
+        "        inst.SetHighPrecisionPhysics(settings_.highPrecisionPhysics);\n        inst.SetPhysicsMaxSubsteps(offline_.mode == OfflineMode::None ? 4 : 10);")
+replace("src/app/UiStudio.cpp",
+        "            Switch(\"##physalways\", Tr(\"물리 항상 계산\"), &d.physicsAlways);",
+        "            if (Switch(\"##hqphysics\",\"High precision physics (V14)\",&settings_.highPrecisionPhysics,\n                       \"240 Hz / 24 solver iterations; affects hair, clothing and other PMX rigid bodies. CPU cost increases.\")) {\n                d.physicsFrame=-1.0f;\n                settings_.Save(settingsPath_);\n            }\n            Switch(\"##physalways\", Tr(\"물리 항상 계산\"), &d.physicsAlways);")
+replace("src/app/App.cpp",
+        "    const int physicsMaxSubsteps =",
+        "    const bool highPrecisionPhysics = settings_.highPrecisionPhysics && !benchMode;\n    const int physicsMaxSubsteps =")
+replace("src/app/App.cpp",
+        "                inst->SetPhysicsMaxSubsteps(physicsMaxSubsteps);",
+        "                inst->SetHighPrecisionPhysics(highPrecisionPhysics);\n                inst->SetPhysicsMaxSubsteps(physicsMaxSubsteps);")
+replace("src/app/App.cpp",
+        "    ch.SetPhysicsMaxSubsteps(physicsMaxSubsteps);",
+        "    ch.SetHighPrecisionPhysics(highPrecisionPhysics);\n    ch.SetPhysicsMaxSubsteps(physicsMaxSubsteps);")
+replace("src/studio/PhysicsBake.h",
+        "    PhysicsEnv env;",
+        "    bool highPrecisionPhysics = false;\n    PhysicsEnv env;")
+replace("src/studio/PhysicsBake.cpp",
+        "    inst.EnablePhysics(true);",
+        "    inst.EnablePhysics(true);\n    inst.SetHighPrecisionPhysics(options.highPrecisionPhysics);")
+replace("src/app/UiStudioBake.cpp",
+        "    o.env = d.physicsEnv;",
+        "    o.highPrecisionPhysics = settings_.highPrecisionPhysics;\n    o.env = d.physicsEnv;")
+replace("src/render/RenderTypes.h",
+        "    uint32_t shadowMapSize = 2048;",
+        "    bool rasterHQShadows = false, rasterHQAA = false;\n    uint32_t shadowMapSize = 2048;")
+replace("src/app/App.cpp",
+        "    rs.shadowMapSize = (uint32_t)settings_.shadowMapSize;",
+        "    rs.shadowMapSize = (uint32_t)settings_.shadowMapSize;\n    rs.rasterHQShadows = settings_.rasterHQShadows;\n    rs.rasterHQAA = settings_.rasterHQAA;")
+replace("src/render/Renderer.cpp",
+        "    const uint64_t budgetLights = (uint64_t)kPointShadowFullResLights * (settings_.shadowMapSize >= 4096 ? 2 : 1);",
+        "    const bool hqRaster = !offscreen && EffectivePath()==RenderPath::Raster && settings_.rasterHQShadows;\n    const uint64_t budgetLights = (uint64_t)kPointShadowFullResLights * ((settings_.shadowMapSize >= 4096 || hqRaster) ? 2 : 1);")
+replace("src/render/Renderer.cpp",
+        "    uint32_t msaa = (up || path == RenderPath::PathTraced) ? 1u : SupportedMsaa(*ctx_, settings_.msaaSamples);",
+        "    const uint32_t requestedMsaa = path==RenderPath::Raster && settings_.rasterHQAA\n        ? std::max(4u,settings_.msaaSamples) : settings_.msaaSamples;\n    uint32_t msaa = (up || path == RenderPath::PathTraced) ? 1u : SupportedMsaa(*ctx_, requestedMsaa);")
+replace("src/render/Renderer.cpp",
+        "    EnsureShadowMap(settings_.shadowMapSize);\n    if (!targets_.colorMsaa) return;",
+        "    const uint32_t shadowSize = path==RenderPath::Raster && settings_.shadows && settings_.rasterHQShadows\n        ? std::max(4096u,settings_.shadowMapSize) : settings_.shadowMapSize;\n    EnsureShadowMap(shadowSize);\n    if (!targets_.colorMsaa) return;")
+replace("src/app/UiStudioRender.cpp",
+        "        changed |= Switch(\"##ssao\", Tr(\"앰비언트 오클루전\"), &settings_.ssao);",
+        "        changed |= Switch(\"##v14shadow\",\"High quality raster lighting\",&settings_.rasterHQShadows,\n                          \"4096 shadow cascades, 1024 spot maps and larger point shadow budget. Raster only; more VRAM.\");\n        changed |= Switch(\"##v14aa\",\"High quality raster edges\",&settings_.rasterHQAA,\n                          \"At least 4x MSAA if supported; ignored with an active upscaler and in RT/PT.\");\n        changed |= Switch(\"##ssao\", Tr(\"앰비언트 오클루전\"), &settings_.ssao);")
+replace("src/anim/AutoFace.h", "\"vrc.v_oh\",\"viseme_aa\"});", "\"vrc.v_oh\",\"viseme_aa\",\"viseme_ih\",\"viseme_ou\",\"viseme_ee\",\"viseme_oh\"});")
+(root / "tools/arc_v14_vocal_test.cpp").write_text("#include \"audio/VocalFeatures.h\"\n#include <iostream>\n#include <numeric>\nusing namespace mmdx::vocal;\nfloat Sum(const Frame& f) {return std::accumulate(f.begin(),f.end(),0.0f);}\nint main() {\n    std::array<float,kHop*2> b{};\n    if(Sum(Analyze(b.data(),kHop))!=0) return 1;\n    for(int i=0;i<kHop;++i) {\n        float t=6.28318530718f*160.0f*i/kSampleRate;\n        float x=0.16f*std::sin(t)+0.13f*std::sin(4*t)+0.1f*std::sin(8*t);\n        b[2*i]=x; b[2*i+1]=-x;\n    }\n    if(Sum(Analyze(b.data(),kHop))>1e-5f) return 2;\n    for(int i=0;i<kHop;++i) b[2*i+1]=b[2*i];\n    const Frame f=Analyze(b.data(),kHop);\n    const float energy=Sum(f);\n    if(!(energy>0.1f && energy<=1.0001f)) return 3;\n    for(float x:f) if(!std::isfinite(x)||x<0||x>1) return 4;\n    if(f!=Analyze(b.data(),kHop)) return 5;\n    std::cout<<\"V14 vocal test: silence, side rejection, centered harmonics, bounds, deterministic OK\\n\";\n}\n", encoding='utf-8')
+replace("src/anim/AutoFace.h", "\"vrc.v_oh\"});", "\"vrc.v_oh\",\"viseme_ih\",\"viseme_ou\",\"viseme_ee\",\"viseme_oh\"});")
