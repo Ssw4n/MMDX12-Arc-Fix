@@ -70,3 +70,28 @@ V14 Animation & Raster Quality (experimental, all new switches default off):
   deterministic DSP output, then compiles Windows executable. Physical simulation,
   actual vocal tracks, GPU/render/VR/AV1 behavior still need user hardware tests.
 - Keep V13 backup; install matching executable and mmd.hlsl as before.
+
+V15 Original Arc RT (experimental; off by default):
+- Studio effects/render panel > Original RT (experimental); restart required.
+  Select the Ray Traced render path as usual. The original tinted ray shadow and
+  hit-radiance glass code is used with no change to its HLSL algorithms. Intel only.
+- Conservative DXC -Od/O0 for scene RT pixel shaders, with a separate shader cache
+  entry; retry O1 if first PSO creation fails without device loss. On further
+  recoverable failures, restore V14 compatible scene RT; hybrid raster shadows +
+  compute DXR if even compatible PSOs fail. A failure during an original-RT
+  pipeline rebuild instead switches all scene draws to hybrid until restart.
+- arc-original-rt.pending beside mmdx12.ini is held exclusively during an original
+  RT session. Unclean exit or device loss leaves it behind; the next requested
+  original session detects the marker, disables the opt-in and uses compatible RT.
+  A busy/unwritable marker also disables the opt-in. Closing cleanly removes it.
+  The guard is conservative: unrelated crashes or killing the process also count.
+- Existing environment overrides retained: MMDX12_ARC_DXR=0 (no DXR),
+  MMDX12_ARC_FULL_SHADOWS=0 (hybrid), MMDX12_ARC_RT_MODE=1..4 (mode override),
+  MMDX12_ARC_DXC_OPT=0..3 (no automatic alternate optimization when explicit).
+  Environment variables take precedence over the UI; a stale marker prevents
+  original RT for that invocation even if mode 4 is explicitly requested.
+- V14.1 vocal emphasis, physics, raster quality, V13 AV1 and VR retained.
+  No extra installation. CI tests guard logic on Windows without requiring a GPU;
+  real Arc B580 startup, rendering, shader correctness, VR and AV1 must be
+  re-tested on hardware. Original RT is NOT guaranteed to work on Intel drivers.
+  Keep V14.1 as a known CI-built fallback and replace exe plus matching shader.

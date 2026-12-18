@@ -35,6 +35,13 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           .\arc_v14_vocal_test.exe
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Test V15 original RT recovery
+        shell: pwsh
+        run: |
+          cl /nologo /std:c++17 /EHsc /O2 /Iupstream/src upstream/tools/arc_v15_rt_guard_test.cpp /Fe:arc_v15_rt_guard_test.exe
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          .\arc_v15_rt_guard_test.exe
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Install Ninja
         run: python -m pip install ninja
       - name: Configure
