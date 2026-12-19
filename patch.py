@@ -919,3 +919,62 @@ replace("src/app/UiStudio.cpp",
         }
         ImGui::EndChild();
     });''')
+
+
+# V17.4 real solver presets: retain vanilla Standard, dynamically select more physics
+# substeps and solver iterations for High, Ultra, Cinematic. Model PMX parameters unchanged.
+replace("src/anim/Physics.h",
+        "    bool SetHighPrecision(bool enabled);",
+        "    bool SetHighPrecision(bool enabled);\n    bool SetPrecisionPreset(int preset);")
+replace("src/anim/Physics.cpp",
+        "    bool highPrecision = false;\n    float Substep() const { return highPrecision ? kSubstep * 0.5f : kSubstep; }\n    int Substeps(int n) const { return highPrecision ? n * 2 : n; }",
+        """    bool highPrecision = false;
+    int arcPreset = 0;
+    int ArcFactor() const { return arcPreset == 3 ? 4 : arcPreset == 2 ? 3 : arcPreset == 1 ? 2 : 1; }
+    float Substep() const { return kSubstep / ArcFactor(); }
+    int Substeps(int n) const { return n * ArcFactor(); }""")
+replace("src/anim/Physics.cpp",
+        "void PhysicsWorld::Reset(",
+        """bool PhysicsWorld::SetPrecisionPreset(int preset) {
+    Impl& s = *impl_;
+    preset = std::clamp(preset, 0, 3);
+    if (s.arcPreset == preset) return false;
+    s.arcPreset = preset;
+    s.highPrecision = preset != 0;
+    auto& solver = s.world.getSolverInfo();
+    const int iterations = preset == 3 ? 80 : preset == 2 ? 60 : 40;
+    solver.m_numIterations = preset ? std::max(iterations, s.baseIterations) : s.baseIterations;
+    solver.m_splitImpulse = preset ? true : s.baseSplitImpulse;
+    solver.m_splitImpulsePenetrationThreshold = preset ? btScalar(-0.02) : s.baseSplitThreshold;
+    return true;
+}
+
+void PhysicsWorld::Reset(""")
+replace("src/anim/ModelInstance.h",
+        "    void SetHighPrecisionPhysics(bool enabled);",
+        "    void SetHighPrecisionPhysics(bool enabled);\n    void SetPhysicsPrecisionPreset(int preset);")
+replace("src/anim/ModelInstance.cpp",
+        "void ModelInstance::SetGravity(",
+        """void ModelInstance::SetPhysicsPrecisionPreset(int preset) {
+    if (physics_ && physics_->SetPrecisionPreset(preset)) physicsResetPending_ = true;
+}
+
+void ModelInstance::SetGravity(""")
+replace("src/app/UiStudio.cpp",
+        "        inst.SetHighPrecisionPhysics(settings_.highPrecisionPhysics);",
+        "        inst.SetPhysicsPrecisionPreset(settings_.highPrecisionPhysics ? std::max(1, settings_.arcPhysicsPreset) : 0);")
+replace("src/app/App.cpp",
+        "                inst->SetHighPrecisionPhysics(highPrecisionPhysics);",
+        "                inst->SetPhysicsPrecisionPreset(highPrecisionPhysics ? std::max(1, settings_.arcPhysicsPreset) : 0);")
+replace("src/app/App.cpp",
+        "    ch.SetHighPrecisionPhysics(highPrecisionPhysics);",
+        "    ch.SetPhysicsPrecisionPreset(highPrecisionPhysics ? std::max(1, settings_.arcPhysicsPreset) : 0);")
+replace("src/studio/PhysicsBake.h",
+        "    bool highPrecisionPhysics = false;",
+        "    bool highPrecisionPhysics = false;\n    int arcPhysicsPreset = 0;")
+replace("src/app/UiStudioBake.cpp",
+        "    o.highPrecisionPhysics = settings_.highPrecisionPhysics;",
+        "    o.highPrecisionPhysics = settings_.highPrecisionPhysics;\n    o.arcPhysicsPreset = settings_.arcPhysicsPreset;")
+replace("src/studio/PhysicsBake.cpp",
+        "    inst.SetHighPrecisionPhysics(options.highPrecisionPhysics);",
+        "    inst.SetPhysicsPrecisionPreset(options.highPrecisionPhysics ? std::max(1, options.arcPhysicsPreset) : 0);")
