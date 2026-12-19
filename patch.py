@@ -732,3 +732,32 @@ replace("src/render/Renderer.cpp",
 replace("src/app/UiStudioRender.cpp",
         "At least 4x MSAA if supported; ignored with an active upscaler and in RT/PT.",
         "Requests 8x MSAA with hardware capability fallback; disabled with active upscaling and in RT/PT.")
+
+
+# V17.2b: improve the existing screen-space AO estimator and edge-aware filtering.
+# No change to ray-traced AO or the upscaler resource contract.
+replace("shaders/ssao.hlsl",
+        "float3 T = normalize(rnd - N * dot(rnd, N));",
+        """float3 tangent = rnd - N * dot(rnd, N);
+    if (dot(tangent, tangent) < 1e-5)
+        tangent = cross(N, abs(N.z) < 0.9 ? float3(0,0,1) : float3(0,1,0));
+    float3 T = normalize(tangent);""")
+replace("shaders/ssao.hlsl",
+        "    float occlusion = 0;\n    const int count = 16;",
+        "    float occlusion = 0;\n    float validWeight = 0;\n    const int count = 16;")
+replace("shaders/ssao.hlsl",
+        """        float sz = LinearZ(sd);
+        float range = smoothstep(0.0, 1.0, radius / max(abs(P.z - sz), 1e-3));
+        occlusion += (sz <= sp.z - 0.02 * P.z * 0.01 - 0.03 ? 1.0 : 0.0) * range;
+    }
+    float ao = 1.0 - occlusion / count;""",
+        """        validWeight += 1.0;
+        if (sd >= 1.0) continue;
+        float3 Q = ViewPosFromDepth(suv, sd);
+        float3 delta = Q - P;
+        float dist = length(delta);
+        float range = saturate(1.0 - dist / max(radius, 1e-3));
+        float horizon = saturate(dot(N, delta / max(dist, 1e-4)) - 0.05);
+        occlusion += (Q.z <= sp.z - 0.03 ? 1.0 : 0.0) * range * horizon;
+    }
+    float ao = 1.0 - occlusion / max(validWeight, 1.0);""")
