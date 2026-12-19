@@ -689,3 +689,34 @@ replace("src/app/App.cpp",
     // A clean shutdown restores the user's preference; failed/crashed startups
     // have already persisted the safe default before loading GPU pipelines.
     settings_.Save(settingsPath_);""")
+
+
+# V17.1: improve opt-in high precision PMX physics without changing model data.
+# Preserve the original Bullet settings in Standard mode.
+replace("src/anim/Physics.cpp",
+        "    const int baseIterations = world.getSolverInfo().m_numIterations;",
+        """    const int baseIterations = world.getSolverInfo().m_numIterations;
+    const bool baseSplitImpulse = world.getSolverInfo().m_splitImpulse;
+    const btScalar baseSplitThreshold = world.getSolverInfo().m_splitImpulsePenetrationThreshold;""")
+replace("src/anim/Physics.cpp",
+        "    s.world.getSolverInfo().m_numIterations=enabled?std::max(24,s.baseIterations):s.baseIterations;",
+        """    auto& solverInfo = s.world.getSolverInfo();
+    solverInfo.m_numIterations = enabled ? std::max(40, s.baseIterations) : s.baseIterations;
+    // Resolve penetration separately from velocity impulses to reduce collision-induced jitter.
+    solverInfo.m_splitImpulse = enabled ? true : s.baseSplitImpulse;
+    solverInfo.m_splitImpulsePenetrationThreshold = enabled ? btScalar(-0.02) : s.baseSplitThreshold;""")
+replace("src/anim/Physics.cpp",
+        "        if (b.mode != 0) b.motion->setWorldTransform(t);",
+        """        if (b.mode != 0) b.motion->setWorldTransform(t);
+        if (s.highPrecision) {
+            // Clear stale contacts after a seek or a teleport before settling the new pose.
+            if (auto* proxy = b.rb->getBroadphaseHandle())
+                s.broadphase.getOverlappingPairCache()->cleanProxyFromPairs(proxy, &s.dispatcher);
+            s.world.updateSingleAabb(b.rb.get());
+        }""")
+replace("src/app/UiStudio.cpp",
+        "240 Hz / 24 solver iterations; affects hair, clothing and other PMX rigid bodies. CPU cost increases.",
+        "240 Hz / 40 solver iterations, split-impulse contact correction and improved seek reset. Affects PMX hair, clothing and body physics; higher CPU cost.")
+replace("src/app/UiStudio.cpp",
+        "High precision physics (V14)",
+        "High precision physics (V17)")
