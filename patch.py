@@ -720,3 +720,15 @@ replace("src/app/UiStudio.cpp",
 replace("src/app/UiStudio.cpp",
         "High precision physics (V14)",
         "High precision physics (V17)")
+
+
+# V17.2a: opt-in raster quality improvements; preserve the upscaler's single-sample input.
+replace("src/render/Renderer.cpp",
+        "        ? std::max(4u,settings_.msaaSamples) : settings_.msaaSamples;",
+        "        ? std::max(8u,settings_.msaaSamples) : settings_.msaaSamples;")
+replace("src/render/Renderer.cpp",
+        "    const bool hqRaster = !offscreen && EffectivePath()==RenderPath::Raster && settings_.rasterHQShadows;",
+        "    const bool hqRaster = EffectivePath()==RenderPath::Raster && settings_.rasterHQShadows;")
+replace("src/app/UiStudioRender.cpp",
+        "At least 4x MSAA if supported; ignored with an active upscaler and in RT/PT.",
+        "Requests 8x MSAA with hardware capability fallback; disabled with active upscaling and in RT/PT.")
