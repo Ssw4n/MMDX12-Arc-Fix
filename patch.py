@@ -806,3 +806,38 @@ replace("src/app/UiStudio.cpp",
         if (changed) settings_.Save(settingsPath_);
         ImGui::EndChild();
     });''')
+
+
+# V17.4: Arc Enhanced ribbon access, independent horizon-based GTAO, presets and no duplicate Arc switches.
+# Remove opt-in Arc-only switches from the stock effects panel (stock SSAO master toggle remains).
+replace("src/app/UiStudioRender.cpp",
+        '''        changed |= Switch("##arcOriginalRt","Original RT (experimental)",&settings_.arcOriginalRt,
+                              "Full tinted ray shadows and hit-radiance glass. Restart to apply. Crash guard restores compatible RT.");''',
+        '''        // Arc Original RT is managed in Arc Enhanced (Render ribbon).''')
+replace("src/app/UiStudioRender.cpp",
+        '''        changed |= Switch("##v14shadow","High quality raster lighting",&settings_.rasterHQShadows,
+                          "4096 shadow cascades, 1024 spot maps and larger point shadow budget. Raster only; more VRAM.");
+        changed |= Switch("##v14aa","High quality raster edges",&settings_.rasterHQAA,
+                          "Requests 8x MSAA with hardware capability fallback; disabled with active upscaling and in RT/PT.");''',
+        '''        // Arc raster quality options moved to Arc Enhanced.''')
+replace("src/app/UiStudioRender.cpp",
+        '''        changed |= Switch("##arcfilmic","Filmic tone mapping (V17.3)",&settings_.arcFilmic,"ACES-inspired SDR curve; off restores PBR Neutral.");''',
+        '''        // Arc filmic control moved to Arc Enhanced.''')
+replace("src/app/UiStudio.cpp",
+        '''            if (Switch("##hqphysics","High precision physics (V17)",&settings_.highPrecisionPhysics,
+                       "240 Hz / 40 solver iterations, split-impulse contact correction and improved seek reset. Affects PMX hair, clothing and body physics; higher CPU cost.")) {
+                d.physicsFrame=-1.0f;
+                settings_.Save(settingsPath_);
+            }''',
+        '''            // Arc physics quality options moved to Arc Enhanced.''')
+replace("src/app/UiStudioRibbon.cpp",
+        '''        group(Tr("효과"), [&] {''',
+        '''        group("Arc Enhanced", [&] {
+            if (RibbonButton("##rbarcenhanced", icon::Sparkle, "Arc Enhanced",
+                             "Advanced Arc graphics, ambient occlusion and physics presets"))
+                ImGui::SetWindowFocus("###studio_arc_enhanced");
+        });
+        group(Tr("효과"), [&] {''')
+replace("src/app/Settings.h",
+        "    bool arcFilmic = false;",
+        "    bool arcFilmic = false;\n    bool arcGtao = false;\n    int arcPhysicsPreset = 0;")
