@@ -761,3 +761,28 @@ replace("shaders/ssao.hlsl",
         occlusion += (Q.z <= sp.z - 0.03 ? 1.0 : 0.0) * range * horizon;
     }
     float ao = 1.0 - occlusion / max(validWeight, 1.0);""")
+
+
+# V17.3: optional ACES-inspired filmic curve (SDR output).
+replace("shaders/post.hlsl", "float3 PbrNeutral(float3 color) {", """float3 ArcFilmic(float3 x) {
+    return saturate((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14));
+}
+float3 PbrNeutral(float3 color) {""")
+replace("shaders/post.hlsl", "    c = PbrNeutral(c);",
+        "    c = gP3.y > 0.5 ? ArcFilmic(c) : PbrNeutral(c);")
+replace("src/render/RenderTypes.h", "    uint32_t shadowMapSize = 2048;",
+        "    bool arcFilmic = false;\n    uint32_t shadowMapSize = 2048;")
+replace("src/app/Settings.h", "    bool physics = true;",
+        "    bool arcFilmic = false;\n    bool physics = true;")
+replace("src/app/Settings.cpp", '        if (key == "libraryPath") libraryPath = value;',
+        '        if (key == "arcFilmic") { if (ParseBool(value, b)) arcFilmic = b; continue; }\n        if (key == "libraryPath") libraryPath = value;')
+replace("src/app/Settings.cpp", '    std::fprintf(f, "arcOriginalRt=%d\\n", arcOriginalRt ? 1 : 0);',
+        '    std::fprintf(f, "arcFilmic=%d\\n", arcFilmic ? 1 : 0);\n    std::fprintf(f, "arcOriginalRt=%d\\n", arcOriginalRt ? 1 : 0);')
+replace("src/app/App.cpp", "    rs.rasterHQAA = settings_.rasterHQAA;",
+        "    rs.rasterHQAA = settings_.rasterHQAA;\n    rs.arcFilmic = settings_.arcFilmic;")
+replace("src/render/Passes.cpp",
+        "s.bloomThreshold, std::clamp(s.bloomIntensity, 0.0f, 1.0f), 0, 0, 0};",
+        "s.bloomThreshold, std::clamp(s.bloomIntensity, 0.0f, 1.0f), s.arcFilmic ? 1.0f : 0.0f, 0, 0};")
+replace("src/app/UiStudioRender.cpp",
+        '        changed |= Switch("##ssao", Tr("앰비언트 오클루전"), &settings_.ssao);',
+        '        changed |= Switch("##arcfilmic","Filmic tone mapping (V17.3)",&settings_.arcFilmic,"ACES-inspired SDR curve; off restores PBR Neutral.");\n        changed |= Switch("##ssao", Tr("앰비언트 오클루전"), &settings_.ssao);')
