@@ -786,3 +786,23 @@ replace("src/render/Passes.cpp",
 replace("src/app/UiStudioRender.cpp",
         '        changed |= Switch("##ssao", Tr("앰비언트 오클루전"), &settings_.ssao);',
         '        changed |= Switch("##arcfilmic","Filmic tone mapping (V17.3)",&settings_.arcFilmic,"ACES-inspired SDR curve; off restores PBR Neutral.");\n        changed |= Switch("##ssao", Tr("앰비언트 오클루전"), &settings_.ssao);')
+
+
+# V17.4: separate dockable Arc Enhanced panel.
+replace("src/app/UiStudio.cpp",
+        '    panel(Tr("효과"), "studio_effects", true, true, [&](float x0, float y0, float x1, float y1) { DrawStudioEffectsPanel(x0, y0, x1, y1); });',
+        '''    panel(Tr("효과"), "studio_effects", true, true, [&](float x0, float y0, float x1, float y1) { DrawStudioEffectsPanel(x0, y0, x1, y1); });
+    panel("Arc Enhanced", "studio_arc_enhanced", true, true, [&](float x0, float y0, float x1, float y1) {
+        ImGui::SetCursorScreenPos(ImVec2(x0, y0));
+        ImGui::BeginChild("##arc_enhanced_content", ImVec2(x1-x0, y1-y0));
+        bool changed = false;
+        ImGui::TextUnformatted("Graphics");
+        changed |= ImGui::Checkbox("High quality raster lighting", &settings_.rasterHQShadows);
+        changed |= ImGui::Checkbox("High quality raster edges", &settings_.rasterHQAA);
+        changed |= ImGui::Checkbox("Filmic tone mapping", &settings_.arcFilmic);
+        ImGui::Separator();
+        ImGui::TextUnformatted("Ray tracing");
+        changed |= ImGui::Checkbox("Original RT (experimental; restart)", &settings_.arcOriginalRt);
+        if (changed) settings_.Save(settingsPath_);
+        ImGui::EndChild();
+    });''')
