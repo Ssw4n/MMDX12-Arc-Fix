@@ -95,3 +95,28 @@ V15 Original Arc RT (experimental; off by default):
   real Arc B580 startup, rendering, shader correctness, VR and AV1 must be
   re-tested on hardware. Original RT is NOT guaranteed to work on Intel drivers.
   Keep V14.1 as a known CI-built fallback and replace exe plus matching shader.
+
+V16 Material Shadow Control (Studio, model inspector):
+- Select a model in Studio and open "Material shadows". The panel lists the original
+  PMX cast/receive bits, with independent PMX/On/Off choices per material.
+- Group panels: Hair, Eyelashes, Eyebrows, Eyelid overlays, Face, Other. Group buttons
+  set Cast On/Off, Receive On/Off, or restore PMX for matching materials. Name
+  categorisation is heuristic (English/Japanese material labels), so use the manual
+  material entries when names do not classify correctly.
+- "Koikatsu - Face Shadow Fix" disables shadow casting only for detected hair,
+  eyelash, eyebrow and eyelid-overlay materials. Face can separately be set not
+  to receive shadows; this preset does not silently change that setting.
+- Original PMX flags are preserved. Missing overrides (-1) inherit authored PMX
+  settings plus applicable stage material rules. Studio explicit settings win
+  over both. Reset to PMX clears Studio overrides; it does not edit model files.
+- Per-model overrides stored as "shadows": {"cast":[-1,0,1], "receive":[-1,0,1]}
+  in the Studio project's model JSON; no geometry, textures, rig or original
+  RT shader algorithm altered. Existing projects default to their PMX flags.
+- Raster shadow maps and both compatible and experimental original RT read the
+  same updated GpuModel material flags. Non-caster ray geometry is non-opaque and
+  skipped by ray candidate logic; receiver flags update shader constants.
+- Limitations: categorisation cannot conclusively identify unlabelled face
+  overlays, and angular marks can also come from normals, texture transparency
+  or AO. Check with Raster shadows and RT separately before marking V16 tested.
+- V7-V15 feature code (Intel Arc, VR, H265, AV1, Offline GI, lip sync, physics)
+  is retained. CI compilation is not a GPU or headset runtime validation.
