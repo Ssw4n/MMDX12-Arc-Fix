@@ -841,3 +841,81 @@ replace("src/app/UiStudioRibbon.cpp",
 replace("src/app/Settings.h",
         "    bool arcFilmic = false;",
         "    bool arcFilmic = false;\n    bool arcGtao = false;\n    int arcPhysicsPreset = 0;")
+
+
+# V17.4 AO: GTAO mode is explicitly opt-in. The original SSAO shader remains the fallback;
+# RT AO follows the pre-existing RTAO / temporal path and is not changed.
+replace("src/render/RenderTypes.h",
+        "    bool arcFilmic = false;",
+        "    bool arcFilmic = false;\n    bool arcGtao = false;")
+replace("src/app/Settings.cpp",
+        '        if (key == "arcFilmic") { if (ParseBool(value, b)) arcFilmic = b; continue; }',
+        '        if (key == "arcFilmic") { if (ParseBool(value, b)) arcFilmic = b; continue; }\n        if (key == "arcGtao") { if (ParseBool(value, b)) arcGtao = b; continue; }\n        if (key == "arcPhysicsPreset") { if (ParseInt(value, i)) arcPhysicsPreset = std::clamp(i, 0, 3); continue; }')
+replace("src/app/Settings.cpp",
+        '    std::fprintf(f, "arcFilmic=%d\\n", arcFilmic ? 1 : 0);',
+        '    std::fprintf(f, "arcFilmic=%d\\narcGtao=%d\\narcPhysicsPreset=%d\\n", arcFilmic ? 1 : 0, arcGtao ? 1 : 0, arcPhysicsPreset);')
+replace("src/app/App.cpp",
+        "    rs.arcFilmic = settings_.arcFilmic;",
+        "    rs.arcFilmic = settings_.arcFilmic;\n    rs.arcGtao = settings_.arcGtao;")
+replace("src/render/Passes.cpp",
+        "const float c0[4] = {pc.settings.ssaoRadius, 16.0f, 1.0f / t.width, 1.0f / t.height};",
+        "const float c0[4] = {pc.settings.ssaoRadius, pc.settings.arcGtao ? -16.0f : 16.0f, 1.0f / t.width, 1.0f / t.height};")
+replace("shaders/ssao.hlsl",
+        "    float radius = gP0.x;",
+        """    float radius = gP0.x;
+    // Horizon-based directional GTAO, reconstructed from depth/normal in view space.
+    // 8 azimuthal slices, 6 depth steps per direction; distance-weighted horizon integral.
+    if (gP0.y < 0.0) {
+        const int directions = 8;
+        const int steps = 6;
+        float rotation = Ign(i.pos.xy + gFrameIndex * 1.73) * 6.28318530718;
+        // Project a view-space radius to pixel space; cap to avoid pathological far plane work.
+        float2 offset = ViewToUv(P + float3(radius, 0, 0)) - i.uv;
+        float uvRadius = clamp(length(offset), max(gP0.z, gP0.w) * 2.0, 0.15);
+        float visibility = 0.0;
+        [loop] for (int k = 0; k < directions; ++k) {
+            float theta = (k + 0.5) * 6.28318530718 / directions + rotation;
+            float2 dir = float2(cos(theta), sin(theta));
+            float horizon = 0.0;
+            [loop] for (int j = 1; j <= steps; ++j) {
+                float t = (j - 0.35) / steps;
+                float2 suv = i.uv + dir * (t * uvRadius);
+                if (any(suv <= 0.0) || any(suv >= 1.0)) continue;
+                float sd = gDepthTex.SampleLevel(gPoint, suv, 0);
+                if (sd >= 1.0) continue;
+                float3 Q = ViewPosFromDepth(suv, sd);
+                float3 v = Q - P;
+                float dist2 = dot(v, v);
+                if (dist2 < 1e-5 || dist2 > radius * radius) continue;
+                float cosH = saturate(dot(N, v) * rsqrt(dist2) - 0.02);
+                float attenuation = saturate(1.0 - dist2 / max(radius * radius, 1e-4));
+                horizon = max(horizon, cosH * attenuation);
+            }
+            visibility += horizon;
+        }
+        float ao = 1.0 - visibility / directions;
+        return saturate(pow(ao, 1.35));
+    }""")
+replace("src/app/UiStudio.cpp",
+        '''        changed |= ImGui::Checkbox("Filmic tone mapping", &settings_.arcFilmic);''',
+        '''        changed |= ImGui::Checkbox("Filmic tone mapping", &settings_.arcFilmic);
+        changed |= ImGui::Checkbox("GTAO (raster ambient occlusion)", &settings_.arcGtao);
+        ImGui::TextDisabled("GTAO uses SSAO's master switch; RTAO remains separate.");
+        ImGui::Separator();
+        ImGui::TextUnformatted("Physics");
+        const char* arcPhysicsNames[] = {"Standard (120 Hz)", "High (240 Hz)", "Ultra (360 Hz)", "Cinematic (480 Hz)"};
+        if (ImGui::Combo("Physics preset", &settings_.arcPhysicsPreset, arcPhysicsNames, 4)) {
+            settings_.highPrecisionPhysics = settings_.arcPhysicsPreset != 0;
+            d.physicsFrame = -1.0f;
+            changed = true;
+        }''')
+replace("src/app/UiStudio.cpp",
+        '''        if (changed) settings_.Save(settingsPath_);
+        ImGui::EndChild();
+    });''',
+        '''        if (changed) {
+            ApplyRenderSettings();
+            settings_.Save(settingsPath_);
+        }
+        ImGui::EndChild();
+    });''')
