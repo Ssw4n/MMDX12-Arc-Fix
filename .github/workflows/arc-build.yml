@@ -44,6 +44,25 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Install Ninja
         run: python -m pip install ninja
+      - name: Validate V17.4 compatibility contracts
+        shell: pwsh
+        run: |
+          $passes = Get-Content upstream/src/render/Passes.cpp -Raw
+          $ao = Get-Content upstream/shaders/ssao.hlsl -Raw
+          $panel = Get-Content upstream/src/app/UiStudio.cpp -Raw
+          $ribbon = Get-Content upstream/src/app/UiStudioRibbon.cpp -Raw
+          if (-not $passes.Contains('pc.settings.arcGtao ? -16.0f')) { throw 'GTAO/SSAO selection missing' }
+          if (-not $passes.Contains('const bool rtAo = pc.path == RenderPath::RayTraced')) { throw 'RTAO isolation missing' }
+          if (-not $ao.Contains('if (gP0.y < 0.0)')) { throw 'GTAO shader branch missing' }
+          if (-not $panel.Contains('Physics preset')) { throw 'Physics presets missing' }
+          if (-not $ribbon.Contains('##rbarcenhanced')) { throw 'Render ribbon entry missing' }
+          $dxc = Get-Command dxc.exe -ErrorAction SilentlyContinue
+          if ($dxc) {
+            & $dxc.Source -T ps_6_0 -E PSAo -I upstream/shaders upstream/shaders/ssao.hlsl -Fo arc-gtao-test.cso
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          } else {
+            Write-Host 'DXC is unavailable on the runner; shader compilation remains unverified.'
+          }
       - name: Configure
         run: cmake -S upstream -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
       - name: Build Windows executable
