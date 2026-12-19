@@ -714,3 +714,168 @@ replace("src/app/UiStudio.cpp",
 replace("src/app/UiStudio.cpp",
         "            DrawStudioMaterialRow(w);\n            DrawStudioMmeRow(w);",
         "            DrawStudioMaterialRow(w);\n            // V16: per-model, non-destructive PMX shadow controls. Works for raster and DXR.\n            if (m->pmx && ImGui::TreeNode(\"Material shadows##v16\")) {\n                ImGui::TextWrapped(\"PMX = original material flag. Cast affects shadow maps and ray shadows; Receive affects shading.\");\n                const size_t count = m->pmx->materials.size();\n                if (const_cast<StudioModel*>(m)->shadows.cast.size() != count) const_cast<StudioModel*>(m)->shadows.cast.resize(count, -1);\n                if (const_cast<StudioModel*>(m)->shadows.receive.size() != count) const_cast<StudioModel*>(m)->shadows.receive.resize(count, -1);\n                const auto category = [](const PmxMaterial& pm) {\n                    const std::string name = ToLowerAscii(pm.name + \" \" + pm.nameEn);\n                    const auto has = [&](const char* x) { return name.find(x) != std::string::npos; };\n                    if (has(\"eyelash\") || has(\"lash\") || has(\"まつげ\") || has(\"睫毛\")) return 1;\n                    if (has(\"eyebrow\") || has(\"brow\") || has(\"まゆ\") || has(\"眉\")) return 2;\n                    if (has(\"eyelid\") || has(\"eyeshadow\") || has(\"eye shadow\") || has(\"まぶた\") || has(\"瞼\") || has(\"アイシャドウ\")) return 3;\n                    if (has(\"hair\") || has(\"bang\") || has(\"髪\") || has(\"前髪\") || has(\"毛束\")) return 0;\n                    if (has(\"face\") || has(\"顔\") || has(\"肌\") || has(\"skin\")) return 4;\n                    return 5;\n                };\n                const char* groups[] = {\"Hair\", \"Eyelashes\", \"Eyebrows\", \"Eyelid overlays\", \"Face\", \"Other\"};\n                const char* modes[] = {\"PMX (original)\", \"On\", \"Off\"};\n                const auto combo = [&](const char* label, int8_t& value) {\n                    int choice = value < 0 ? 0 : (value == 1 ? 1 : 2);\n                    if (ImGui::Combo(label, &choice, modes, 3)) {\n                        value = choice == 0 ? -1 : (choice == 1 ? 1 : 0);\n                    }\n                };\n                if (ImGui::Button(\"Koikatsu - Face Shadow Fix\")) {\n                    for (size_t i = 0; i < count; ++i) {\n                        const int g = category(m->pmx->materials[i]);\n                        if (g >= 0 && g <= 3) const_cast<StudioModel*>(m)->shadows.cast[i] = 0;\n                    }\n                }\n                ImGui::SameLine();\n                if (ImGui::Button(\"Reset to PMX\")) const_cast<StudioModel*>(m)->shadows.Reset();\n                // Reset can empty vectors; do not index until resizing them again.\n                if (const_cast<StudioModel*>(m)->shadows.cast.size() != count) const_cast<StudioModel*>(m)->shadows.cast.resize(count, -1);\n                if (const_cast<StudioModel*>(m)->shadows.receive.size() != count) const_cast<StudioModel*>(m)->shadows.receive.resize(count, -1);\n                for (int g = 0; g < 6; ++g) {\n                    ImGui::PushID(g);\n                    if (ImGui::TreeNode(groups[g])) {\n                        int n = 0;\n                        for (size_t i = 0; i < count; ++i) if (category(m->pmx->materials[i]) == g) ++n;\n                        ImGui::Text(\"%d material(s)\", n);\n                        if (n) {\n                            if (ImGui::Button(\"All cast: On\")) for (size_t i = 0; i < count; ++i)\n                                if (category(m->pmx->materials[i]) == g) const_cast<StudioModel*>(m)->shadows.cast[i] = 1;\n                            ImGui::SameLine();\n                            if (ImGui::Button(\"All cast: Off\")) for (size_t i = 0; i < count; ++i)\n                                if (category(m->pmx->materials[i]) == g) const_cast<StudioModel*>(m)->shadows.cast[i] = 0;\n                            if (ImGui::Button(\"All receive: On\")) for (size_t i = 0; i < count; ++i)\n                                if (category(m->pmx->materials[i]) == g) const_cast<StudioModel*>(m)->shadows.receive[i] = 1;\n                            ImGui::SameLine();\n                            if (ImGui::Button(\"All receive: Off\")) for (size_t i = 0; i < count; ++i)\n                                if (category(m->pmx->materials[i]) == g) const_cast<StudioModel*>(m)->shadows.receive[i] = 0;\n                            if (ImGui::Button(\"Group: Reset PMX\")) for (size_t i = 0; i < count; ++i)\n                                if (category(m->pmx->materials[i]) == g)\n                                    const_cast<StudioModel*>(m)->shadows.cast[i] = const_cast<StudioModel*>(m)->shadows.receive[i] = -1;\n                        }\n                        for (size_t i = 0; i < count; ++i) {\n                            const PmxMaterial& pm = m->pmx->materials[i];\n                            if (category(pm) != g) continue;\n                            ImGui::PushID((int)i);\n                            const std::string label = pm.name.empty() ? pm.nameEn : pm.name;\n                            if (ImGui::TreeNode(label.c_str())) {\n                                combo(\"Cast shadow\", const_cast<StudioModel*>(m)->shadows.cast[i]);\n                                combo(\"Receive shadow\", const_cast<StudioModel*>(m)->shadows.receive[i]);\n                                ImGui::Text(\"PMX cast=%d receive=%d\",\n                                   (pm.flags & (PmxMat_CastShadow | PmxMat_GroundShadow)) != 0,\n                                   (pm.flags & PmxMat_ReceiveShadow) != 0);\n                                ImGui::TreePop();\n                            }\n                            ImGui::PopID();\n                        }\n                        ImGui::TreePop();\n                    }\n                    ImGui::PopID();\n                }\n                ImGui::TextWrapped(\"Overrides are stored in the Studio project; PMX files remain unchanged.\");\n                ImGui::TreePop();\n            }\n            DrawStudioMmeRow(w);")
+
+
+# V16.1: expose material shadow controls from the model's right-click menu.
+# The inspector-only tree was easy to miss and could be offscreen in the narrow Properties dock.
+# Keep the existing inspector UI for backward compatibility; add a separate, resizable editor.
+replace("src/app/UiStudioProject.cpp",
+        '''void App::DrawStudioModelMenu(int index) {
+    using namespace ui;
+    StudioDoc& d = *studio_;
+    const Palette& p = P();''',
+        '''void App::DrawStudioModelMenu(int index) {
+    using namespace ui;
+    StudioDoc& d = *studio_;
+    const Palette& p = P();
+    static uint32_t shadowEditorUid = 0;  // V16.1: follows model UID, not reorderable row index''')
+replace("src/app/UiStudioProject.cpp",
+        '''            if (MenuItemChip("##mexplore", Tr("탐색기에서 보기"), icon::FolderOpen) && !m.path.empty()) {''',
+        '''            // V16.1: make shadow settings discoverable from the same model context menu.
+            if (m.pmx && MenuItemChip("##mshadows_v16", "Material shadows (V16)", icon::Sliders)) {
+                StudioSelectModel(index);
+                shadowEditorUid = m.uid;
+                ImGui::CloseCurrentPopup();
+            }
+            if (MenuItemChip("##mexplore", Tr("탐색기에서 보기"), icon::FolderOpen) && !m.path.empty()) {''')
+replace("src/app/UiStudioProject.cpp",
+        '''    ImGui::PopStyleVar();
+
+    // rename
+    if (studioRenameModel_ >= 0) {''',
+        r'''    ImGui::PopStyleVar();
+
+    // V16.1: a standalone editor is independent from narrow/collapsed inspector panels.
+    // The PMX file is never edited. Project changes are marked dirty for save/autosave.
+    if (shadowEditorUid != 0) {
+        const int shadowIndex = d.IndexOfUid(shadowEditorUid);
+        if (shadowIndex < 0 || !d.models[(size_t)shadowIndex]->pmx) {
+            shadowEditorUid = 0;
+        } else {
+            StudioModel& sm = *d.models[(size_t)shadowIndex];
+            const size_t count = sm.pmx->materials.size();
+            if (sm.shadows.cast.size() != count) sm.shadows.cast.resize(count, -1);
+            if (sm.shadows.receive.size() != count) sm.shadows.receive.resize(count, -1);
+            ImGui::SetNextWindowSize(ImVec2(Dp(570.0f), Dp(560.0f)), ImGuiCond_FirstUseEver);
+            bool editorOpen = true;
+            if (ImGui::Begin("Material shadows (V16)##v16_shadow_editor", &editorOpen)) {
+                ImGui::Text("Model: %s", sm.name.c_str());
+                ImGui::TextWrapped("PMX = original settings. Cast controls shadow casting; Receive controls receiving shadows. Changes are saved with the Studio project.");
+                ImGui::Separator();
+                const auto category = [](const PmxMaterial& pm) {
+                    const std::string n = ToLowerAscii(pm.name + " " + pm.nameEn);
+                    const auto has = [&](const char* value) { return n.find(value) != std::string::npos; };
+                    if (has("eyelash") || has("lash") || has("まつげ") || has("睫毛")) return 1;
+                    if (has("eyebrow") || has("brow") || has("まゆ") || has("眉")) return 2;
+                    if (has("eyelid") || has("eyeshadow") || has("eye shadow") || has("まぶた") || has("瞼") || has("アイシャドウ")) return 3;
+                    if (has("hair") || has("bang") || has("髪") || has("前髪") || has("毛束")) return 0;
+                    if (has("face") || has("顔") || has("肌") || has("skin")) return 4;
+                    return 5;
+                };
+                bool changed = false;
+                if (ImGui::Button("Koikatsu - Face Shadow Fix")) {
+                    for (size_t i = 0; i < count; ++i)
+                        if (category(sm.pmx->materials[i]) <= 3 && sm.shadows.cast[i] != 0) {
+                            sm.shadows.cast[i] = 0;
+                            changed = true;
+                        }
+                }
+                ImGui::SameLine();
+                if (ImGui::Button("Reset all to PMX")) {
+                    for (size_t i = 0; i < count; ++i) {
+                        if (sm.shadows.cast[i] != -1 || sm.shadows.receive[i] != -1) changed = true;
+                        sm.shadows.cast[i] = sm.shadows.receive[i] = -1;
+                    }
+                }
+                ImGui::Separator();
+                const char* groups[] = {"Hair", "Eyelashes", "Eyebrows", "Eyelid overlays", "Face", "Other"};
+                const char* modes[] = {"PMX (original)", "On", "Off"};
+                for (int g = 0; g < 6; ++g) {
+                    ImGui::PushID(g);
+                    if (ImGui::CollapsingHeader(groups[g])) {
+                        int n = 0;
+                        for (size_t i = 0; i < count; ++i)
+                            if (category(sm.pmx->materials[i]) == g) ++n;
+                        ImGui::Text("%d material(s)", n);
+                        if (n) {
+                            if (ImGui::Button("Cast: Off")) {
+                                for (size_t i = 0; i < count; ++i)
+                                    if (category(sm.pmx->materials[i]) == g && sm.shadows.cast[i] != 0) {
+                                        sm.shadows.cast[i] = 0;
+                                        changed = true;
+                                    }
+                            }
+                            ImGui::SameLine();
+                            if (ImGui::Button("Cast: On")) {
+                                for (size_t i = 0; i < count; ++i)
+                                    if (category(sm.pmx->materials[i]) == g && sm.shadows.cast[i] != 1) {
+                                        sm.shadows.cast[i] = 1;
+                                        changed = true;
+                                    }
+                            }
+                            ImGui::SameLine();
+                            if (ImGui::Button("Cast: PMX")) {
+                                for (size_t i = 0; i < count; ++i)
+                                    if (category(sm.pmx->materials[i]) == g && sm.shadows.cast[i] != -1) {
+                                        sm.shadows.cast[i] = -1;
+                                        changed = true;
+                                    }
+                            }
+                            if (ImGui::Button("Receive: Off")) {
+                                for (size_t i = 0; i < count; ++i)
+                                    if (category(sm.pmx->materials[i]) == g && sm.shadows.receive[i] != 0) {
+                                        sm.shadows.receive[i] = 0;
+                                        changed = true;
+                                    }
+                            }
+                            ImGui::SameLine();
+                            if (ImGui::Button("Receive: On")) {
+                                for (size_t i = 0; i < count; ++i)
+                                    if (category(sm.pmx->materials[i]) == g && sm.shadows.receive[i] != 1) {
+                                        sm.shadows.receive[i] = 1;
+                                        changed = true;
+                                    }
+                            }
+                            ImGui::SameLine();
+                            if (ImGui::Button("Receive: PMX")) {
+                                for (size_t i = 0; i < count; ++i)
+                                    if (category(sm.pmx->materials[i]) == g && sm.shadows.receive[i] != -1) {
+                                        sm.shadows.receive[i] = -1;
+                                        changed = true;
+                                    }
+                            }
+                        }
+                        for (size_t i = 0; i < count; ++i) {
+                            const PmxMaterial& pm = sm.pmx->materials[i];
+                            if (category(pm) != g) continue;
+                            ImGui::PushID((int)i);
+                            const std::string name = pm.name.empty() ? pm.nameEn : pm.name;
+                            if (ImGui::TreeNode(name.empty() ? "(unnamed material)" : name.c_str())) {
+                                const auto choose = [&](const char* label, int8_t& setting) {
+                                    int mode = setting < 0 ? 0 : (setting == 1 ? 1 : 2);
+                                    if (ImGui::Combo(label, &mode, modes, 3)) {
+                                        setting = mode == 0 ? -1 : (mode == 1 ? 1 : 0);
+                                        changed = true;
+                                    }
+                                };
+                                choose("Cast shadows", sm.shadows.cast[i]);
+                                choose("Receive shadows", sm.shadows.receive[i]);
+                                ImGui::Text("PMX: cast=%d receive=%d",
+                                   (pm.flags & (PmxMat_CastShadow | PmxMat_GroundShadow)) != 0,
+                                   (pm.flags & PmxMat_ReceiveShadow) != 0);
+                                ImGui::TreePop();
+                            }
+                            ImGui::PopID();
+                        }
+                    }
+                    ImGui::PopID();
+                }
+                if (changed) ++d.projectVersion;
+            }
+            ImGui::End();
+            if (!editorOpen) shadowEditorUid = 0;
+        }
+    }
+
+    // rename
+    if (studioRenameModel_ >= 0) {''')
