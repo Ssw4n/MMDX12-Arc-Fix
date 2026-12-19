@@ -879,3 +879,30 @@ replace("src/app/UiStudioProject.cpp",
 
     // rename
     if (studioRenameModel_ >= 0) {''')
+
+ 
+# V16.2: make the experimental original-RT opt-in crash-safe across process exits.
+# Persist a compatible default before attempting risky GPU startup; re-enable only
+# on a clean exit with a healthy device. Crashes can no longer leave the setting on.
+replace("src/app/App.cpp",
+        "        const auto start=arc_compat::ConfigureSession(settings_.arcOriginalRt,",
+        """        // V16.2: keep original RT enabled in memory for this run but persist a
+        // safe fallback before DXR pipeline construction. A process crash cannot
+        // re-arm the experimental mode on the next launch.
+        if (settings_.arcOriginalRt && !settings_.readOnly) {
+            AppSettings safe = persisted;
+            safe.arcOriginalRt = false;
+            if (!safe.Save(settingsPath_))
+                LOG_WARN("ARC FIX V16.2: could not persist safe RT startup fallback");
+        }
+        const auto start=arc_compat::ConfigureSession(settings_.arcOriginalRt,""")
+replace("src/app/App.cpp",
+        "    if (arc_compat::TakeOriginalRejected()) settings_.arcOriginalRt=false;\n    settings_.Save(settingsPath_);",
+        """    if (arc_compat::TakeOriginalRejected()) settings_.arcOriginalRt=false;
+    // Keep original RT off after a recoverable device loss as well.
+    if (settings_.arcOriginalRt &&
+        (ctx_.DeviceLost() || (ctx_.Device() && FAILED(ctx_.Device()->GetDeviceRemovedReason()))))
+        settings_.arcOriginalRt=false;
+    // A clean shutdown restores the user's preference; failed/crashed startups
+    // have already persisted the safe default before loading GPU pipelines.
+    settings_.Save(settingsPath_);""")
