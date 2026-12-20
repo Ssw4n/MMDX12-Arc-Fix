@@ -2067,3 +2067,14 @@ replace("src/anim/ModelInstance.cpp",
     arcTraceBones("before-post");
     for (size_t i = afterPhysicsBegin_; i < order_.size(); ++i) EvaluateAppendAndIk(order_[i]);
     arcTraceBones("after-post");""")
+
+# V18.0a: bounded material shading refinements (existing PBR materials only).
+replace("shaders/mmd.hlsl",
+        "        float curve = PbrCustomA(m, uv);\n        float3 trans = PbrCustomB(m, uv);\n        float ss = pow(1.0 - saturate(ndl), 2.0) * pow(1.0 - saturate(-ndl), 3.0 / (curve + 0.001)) *\n                   saturate(curve - 0.04);",
+        "        float curve = saturate(PbrCustomA(m, uv));\n        float3 trans = max(PbrCustomB(m, uv), 0.0);\n        // Bounded wrap-scattering approximation, preserving the material tint and shadow gate.\n        float wrap = lerp(0.08, 0.42, curve);\n        float wrapped = saturate((ndl + wrap) / (1.0 + wrap));\n        float ss = max(wrapped - saturate(ndl), 0.0) * saturate(curve - 0.04);\n        ss *= lerp(0.65, 1.0, saturate(dot(n0, L) + 0.5));")
+replace("shaders/mmd.hlsl",
+        "            float aniso = PbrCustomA(m, uv);\n            float3 cb = PbrCustomB(m, uv);\n            float shift = cb.r;",
+        "            float aniso = clamp(PbrCustomA(m, uv), -0.95, 0.95);\n            float3 cb = PbrCustomB(m, uv);\n            float shift = cb.r;")
+replace("shaders/mmd.hlsl",
+        "            float3 fuzz = PbrCustomB(m, uv);",
+        "            float3 fuzz = saturate(PbrCustomB(m, uv));")
