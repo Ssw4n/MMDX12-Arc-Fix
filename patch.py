@@ -1197,6 +1197,7 @@ replace("src/anim/Physics.cpp",
         """        uint8_t mode = 0;
         ArcBodyClass arcClass = ArcBodyClass::Generic;
         bool orphan = false;
+        bool nativeMechanism = false;
         btScalar originalLinearDamping = 0, originalAngularDamping = 0;
         btScalar originalFriction = 0, originalRestitution = 0;
         btScalar originalCcdThreshold = 0, originalCcdRadius = 0;""")
@@ -1255,6 +1256,7 @@ replace("src/anim/Physics.cpp",
             const PmxBone& pb = model.bones[(size_t)b.bone];
             b.arcClass = ArcClassify(pb.name, pb.nameEn);
         }
+        b.nativeMechanism = jointed[s.bodies.size()];
         b.orphan = b.mode != 0 && !jointed[s.bodies.size()];
         if (b.orphan) {
             // Vanilla compatibility: an unjointed dynamic body would free-fall. Adaptive recovery
@@ -1341,7 +1343,7 @@ replace("src/anim/Physics.cpp",
         b.rb->setRestitution(b.originalRestitution);
         b.rb->setCcdMotionThreshold(b.originalCcdThreshold);
         b.rb->setCcdSweptSphereRadius(b.originalCcdRadius);
-        if (!options.enabled || b.mode == 0) continue;
+        if (!options.enabled || b.mode == 0 || b.nativeMechanism) continue;
 
         float linear = (float)b.originalLinearDamping * dampingScale;
         float angular = (float)b.originalAngularDamping * dampingScale;
@@ -1584,10 +1586,20 @@ replace("src/anim/ModelInstance.cpp",
             if (boneClass == ArcBodyClass::Generic) boneClass = cls;
             else if (cls != ArcBodyClass::Generic && cls != boneClass)
                 arcSecondary_->physicsDriven[(size_t)rb.boneIndex] = true;
-            if (rb.physicsMode != 0 && jointed[(size_t)i])
+            if (jointed[(size_t)i])
                 arcSecondary_->physicsDriven[(size_t)rb.boneIndex] = true;
         }
 
+        // Protect ancestors of native joint participants from fallback motion.
+        for (size_t i = 0; i < model_->bones.size(); ++i) {
+            if (!arcSecondary_->physicsDriven[i]) continue;
+            int p = model_->bones[i].parentIndex;
+            for (size_t depth = 0; depth < model_->bones.size() && p >= 0 && p < (int)model_->bones.size(); ++depth) {
+                if (arcSecondary_->physicsDriven[(size_t)p]) break;
+                arcSecondary_->physicsDriven[(size_t)p] = true;
+                p = model_->bones[(size_t)p].parentIndex;
+            }
+        }
         // V17.6.2: require actual skin influence and a valid parent for fallback nodes.
         std::vector<bool> weighted(model_->bones.size(), false);
         float minY = 1e20f, maxY = -1e20f;
