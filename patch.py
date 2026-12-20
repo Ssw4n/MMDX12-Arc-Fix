@@ -1835,45 +1835,61 @@ replace("src/app/UiStudio.cpp",
             d.physicsFrame = -1.0f;
             changed = true;
         }''',
-        '''        const char* arcPhysicsNames[] = {"Standard (120 Hz)", "Balanced (120 Hz)", "High Quality (240 Hz)", "Cinematic (240 Hz)"};
-        bool physicsChanged = false;
-        if (ImGui::Combo("Physics preset", &settings_.arcPhysicsPreset, arcPhysicsNames, 4)) {
-            settings_.highPrecisionPhysics = settings_.arcPhysicsPreset != 0;
+        '''        bool physicsChanged = false;
+        ImGui::Separator();
+        ImGui::TextUnformatted("Physics");
+        const char* engineNames[] = {"Original", "Adaptive", "Recovery"};
+        int engine = !settings_.arcAdaptivePhysics ? 0 : settings_.arcPhysicsAutoRecovery ? 2 : 1;
+        if (ImGui::Combo("Engine", &engine, engineNames, 3)) {
+            settings_.arcAdaptivePhysics = engine != 0;
+            settings_.arcPhysicsAutoRecovery = engine == 2;
             physicsChanged = true;
         }
-        physicsChanged |= ImGui::Checkbox("Adaptive physics", &settings_.arcAdaptivePhysics);
-        physicsChanged |= ImGui::Checkbox("Auto secondary-motion recovery", &settings_.arcPhysicsAutoRecovery);
-        physicsChanged |= ImGui::Checkbox("Breast physics", &settings_.arcBreastPhysics);
-        if (settings_.arcBreastPhysics) {
-            ImGui::SetNextItemWidth(220.0f);
-            physicsChanged |= ImGui::SliderFloat("Breast strength", &settings_.arcBreastStrength, 0.0f, 2.0f, "%.2f");
+        int quality = settings_.arcPhysicsPreset == 3 ? 2 : settings_.arcPhysicsPreset == 2 ? 1 : 0;
+        const char* qualityNames[] = {"Standard (120 Hz)", "High (240 Hz)", "Cinematic (240 Hz)"};
+        if (ImGui::Combo("Quality", &quality, qualityNames, 3)) {
+            settings_.arcPhysicsPreset = quality == 2 ? 3 : quality == 1 ? 2 : 0;
+            settings_.highPrecisionPhysics = quality != 0;
+            physicsChanged = true;
         }
-        physicsChanged |= ImGui::Checkbox("Hair physics", &settings_.arcHairPhysics);
-        if (settings_.arcHairPhysics) {
+        if (ImGui::CollapsingHeader("Advanced physics")) {
+            physicsChanged |= ImGui::Checkbox("Breast physics", &settings_.arcBreastPhysics);
+            if (settings_.arcBreastPhysics) {
+                ImGui::SetNextItemWidth(220.0f);
+                physicsChanged |= ImGui::SliderFloat("Breast strength", &settings_.arcBreastStrength, 0.0f, 2.0f, "%.2f");
+            }
+            physicsChanged |= ImGui::Checkbox("Hair physics", &settings_.arcHairPhysics);
+            if (settings_.arcHairPhysics) {
+                ImGui::SetNextItemWidth(220.0f);
+                physicsChanged |= ImGui::SliderFloat("Hair strength", &settings_.arcHairStrength, 0.0f, 2.0f, "%.2f");
+            }
+            physicsChanged |= ImGui::Checkbox("Clothing physics", &settings_.arcClothingPhysics);
+            if (settings_.arcClothingPhysics) {
+                ImGui::SetNextItemWidth(220.0f);
+                physicsChanged |= ImGui::SliderFloat("Clothing strength", &settings_.arcClothingStrength, 0.0f, 2.0f, "%.2f");
+            }
             ImGui::SetNextItemWidth(220.0f);
-            physicsChanged |= ImGui::SliderFloat("Hair strength", &settings_.arcHairStrength, 0.0f, 2.0f, "%.2f");
+            physicsChanged |= ImGui::SliderFloat("Damping scale", &settings_.arcPhysicsDampingScale, 0.5f, 1.5f, "%.2f");
+            physicsChanged |= ImGui::Checkbox("Stability guard", &settings_.arcPhysicsStabilityGuard);
+            physicsChanged |= ImGui::Checkbox("Continuous collision detection", &settings_.arcPhysicsCcd);
         }
-        physicsChanged |= ImGui::Checkbox("Clothing physics", &settings_.arcClothingPhysics);
-        if (settings_.arcClothingPhysics) {
-            ImGui::SetNextItemWidth(220.0f);
-            physicsChanged |= ImGui::SliderFloat("Clothing strength", &settings_.arcClothingStrength, 0.0f, 2.0f, "%.2f");
-        }
-        ImGui::SetNextItemWidth(220.0f);
-        physicsChanged |= ImGui::SliderFloat("Damping scale", &settings_.arcPhysicsDampingScale, 0.5f, 1.5f, "%.2f");
-        physicsChanged |= ImGui::Checkbox("Stability guard", &settings_.arcPhysicsStabilityGuard);
-        physicsChanged |= ImGui::Checkbox("Continuous collision detection", &settings_.arcPhysicsCcd);
-        if (ImGui::Button("Restore original physics")) {
+        if (ImGui::Button("Restore Defaults")) {
             settings_.arcPhysicsPreset = 0;
             settings_.highPrecisionPhysics = false;
             settings_.arcAdaptivePhysics = false;
             settings_.arcPhysicsAutoRecovery = false;
+            settings_.arcBreastPhysics = true;
+            settings_.arcHairPhysics = true;
+            settings_.arcClothingPhysics = true;
+            settings_.arcPhysicsStabilityGuard = true;
+            settings_.arcPhysicsCcd = false;
             settings_.arcBreastStrength = 1.15f;
             settings_.arcHairStrength = 1.0f;
             settings_.arcClothingStrength = 1.0f;
             settings_.arcPhysicsDampingScale = 1.0f;
             physicsChanged = true;
         }
-        ImGui::TextDisabled("Adaptive recovery only augments recognised secondary bones lacking a valid PMX physics driver.");
+        ImGui::TextDisabled("Recovery only augments missing secondary motion.");
         if (physicsChanged) {
             d.physicsFrame = -1.0f;
             changed = true;
