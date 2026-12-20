@@ -1914,3 +1914,6 @@ replace("src/studio/PhysicsBake.cpp",
         "    inst.SetPhysicsPrecisionPreset(options.highPrecisionPhysics ? std::max(1, options.arcPhysicsPreset) : 0);",
         """    inst.SetPhysicsPrecisionPreset(options.highPrecisionPhysics ? std::max(1, options.arcPhysicsPreset) : 0);
     inst.SetArcPhysicsOptions(options.arcPhysics);""")
+
+# V17.5: include the logger used by secondary-motion diagnostics.
+replace("src/anim/ModelInstance.cpp", '#include "anim/ModelInstance.h"', '#include "anim/ModelInstance.h"\n#include "core/Log.h"')
