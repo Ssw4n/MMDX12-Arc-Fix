@@ -1884,6 +1884,10 @@ replace("src/app/App.cpp",
     arcPhysics.maxAngularVelocity = settings_.arcPhysicsMaxAngularVelocity;
     ch.SetArcPhysicsOptions(arcPhysics);""")
 
+replace("src/studio/PhysicsBake.h",
+        '#include "anim/Motion.h"',
+        '#include "anim/ArcPhysics.h"\n#include "anim/Motion.h"')
+
 # Physics bake carries the same profile and uses a longer preroll for Cinematic.
 replace("src/studio/PhysicsBake.h",
         "    int arcPhysicsPreset = 0;",
