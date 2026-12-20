@@ -2006,26 +2006,30 @@ replace("src/studio/PhysicsBake.cpp",
         """    inst.SetPhysicsPrecisionPreset(options.highPrecisionPhysics ? std::max(1, options.arcPhysicsPreset) : 0);
     inst.SetArcPhysicsOptions(options.arcPhysics);""")
 
-# V17.7: clothing morph inspector, using the existing undo and animation path.
-replace("src/app/UiStudio.cpp",
-        "const char* tabs[] = {Tr(\"키\"), Tr(\"본\"), Tr(\"모프\")};",
-        "const char* tabs[] = {Tr(\"키\"), Tr(\"본\"), Tr(\"모프\"), \"Clothing\"};")
-replace("src/app/UiStudio.cpp",
-        "const char* tabIcons[] = {icon::Diamond, icon::Bone, icon::Sliders};",
-        "const char* tabIcons[] = {icon::Diamond, icon::Bone, icon::Sliders, icon::Sliders};")
-replace("src/app/UiStudio.cpp",
-        "d.inspectorTab = std::clamp(d.inspectorTab, 0, 2);",
-        "d.inspectorTab = std::clamp(d.inspectorTab, 0, 3);")
-replace("src/app/UiStudio.cpp",
-        "Segmented(\"##inspectortab\", tabs, 3,",
-        "Segmented(\"##inspectortab\", tabs, 4,")
-replace("src/app/UiStudio.cpp",
-        "if (d.inspectorTab == 1 || d.inspectorTab == 2) {",
-        "if (d.inspectorTab >= 1 && d.inspectorTab <= 3) {")
-replace("src/app/UiStudioPose.cpp",
-        "    std::vector<int> slots[4];\n    for (size_t i = 0; i < pmx.morphs.size(); ++i) {",
-        "    const bool clothingOnly = d.inspectorTab == 3;\n    static bool showAllClothing = false;\n    if (clothingOnly) ImGui::Checkbox(\"Show all morphs\", &showAllClothing);\n    std::vector<int> slots[4];\n    for (size_t i = 0; i < pmx.morphs.size(); ++i) {\n        if (clothingOnly && !showAllClothing) {\n            std::string name = pmx.morphs[i].name + \" \" + pmx.morphs[i].nameEn;\n            for (char& ch : name) if (ch >= 'A' && ch <= 'Z') ch += 'a' - 'A';\n            bool match = false;\n            for (const char* token : {\"cloth\", \"outfit\", \"costume\", \"dress\", \"skirt\", \"shirt\", \"jacket\", \"coat\", \"pants\", \"trousers\", \"shoe\", \"boot\", \"sock\", \"glove\", \"hat\", \"ribbon\", \"accessory\", \"衣装\", \"服\", \"スカート\", \"靴\", \"帽子\", \"衣服\", \"裙\", \"鞋\", \"одеж\", \"костюм\", \"юбк\", \"обув\", \"плать\", \"куртк\", \"перчат\"}) {\n                if (name.find(token) != std::string::npos) { match = true; break; }\n            }\n            if (!match) continue;\n        }")
 
+# V17.9.2: clothing is a group within Morphs, not an inspector tab.
+replace("src/app/UiStudioPose.cpp",
+        "    std::vector<int> slots[4];",
+        "    std::vector<int> slots[5];")
+replace("src/app/UiStudioPose.cpp",
+        "        slots[MorphPanelSlot(pmx.morphs[i].panel)].push_back((int)i);",
+        """        std::string name = pmx.morphs[i].name + " " + pmx.morphs[i].nameEn;
+        for (char& ch : name) if (ch >= 'A' && ch <= 'Z') ch += 'a' - 'A';
+        bool clothing = false;
+        for (const char* token : {\"cloth\", \"outfit\", \"costume\", \"dress\", \"skirt\", \"shirt\", \"jacket\", \"coat\", \"pants\", \"trousers\", \"shoe\", \"boot\", \"sock\", \"glove\", \"hat\", \"ribbon\", \"accessory\", \"衣装\", \"服\", \"スカート\", \"靴\", \"帽子\", \"衣服\", \"裙\", \"鞋\", \"одеж\", \"костюм\", \"юбк\", \"обув\", \"плать\", \"куртк\", \"перчат\"}) {
+            if (name.find(token) != std::string::npos) { clothing = true; break; }
+        }
+        const int panel = MorphPanelSlot(pmx.morphs[i].panel);
+        slots[clothing ? 3 : (panel == 3 ? 4 : panel)].push_back((int)i);""")
+replace("src/app/UiStudioPose.cpp",
+        "    for (int s = 0; s < 4; ++s) {",
+        "    for (int s = 0; s < 5; ++s) {")
+replace("src/app/UiStudioPose.cpp",
+        "Tr(kMorphPanelNames[s]), (int)slots[s].size()",
+        "(s == 3 ? \"Clothing\" : Tr(kMorphPanelNames[s == 4 ? 3 : s])), (int)slots[s].size()")
+replace("src/app/UiStudioPose.cpp",
+        "slots[2].empty() && slots[3].empty()",
+        "slots[2].empty() && slots[3].empty() && slots[4].empty()")
 
 # V17.9: preserve auxiliary dynamic mechanisms and improve convergence locally.
 replace("src/anim/Physics.cpp",
