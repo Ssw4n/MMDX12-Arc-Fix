@@ -1066,6 +1066,10 @@ replace("src/app/UiStudio.cpp",
 # All changes are runtime-only: PMX files are never modified.
 # =============================================================================
 
+replace("src/anim/ModelInstance.cpp",
+        '#include "anim/ModelInstance.h"',
+        '#include "anim/ModelInstance.h"\n#include "core/Log.h"')
+
 (root / "src/anim/ArcPhysics.h").write_text(r'''#pragma once
 #include <cstdint>
 #include <initializer_list>
