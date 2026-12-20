@@ -1995,7 +1995,7 @@ replace("src/app/UiStudioPose.cpp",
         """        std::string name = pmx.morphs[i].name + " " + pmx.morphs[i].nameEn;
         for (char& ch : name) if (ch >= 'A' && ch <= 'Z') ch += 'a' - 'A';
         bool clothing = false;
-        for (const char* token : {\"cloth\", \"outfit\", \"costume\", \"dress\", \"skirt\", \"shirt\", \"jacket\", \"coat\", \"pants\", \"trousers\", \"shoe\", \"boot\", \"sock\", \"glove\", \"hat\", \"ribbon\", \"accessory\", \"衣装\", \"服\", \"スカート\", \"靴\", \"帽子\", \"衣服\", \"裙\", \"鞋\", \"одеж\", \"костюм\", \"юбк\", \"обув\", \"плать\", \"куртк\", \"перчат\"}) {
+        for (const char* token : {\"panty\", \"panties\", \"underwear\", \"lingerie\", \"bra_\", \"bra \", \"[off]bra\", \"[on]bra\", \"bikini\", \"swimsuit\", \"stocking\", \"tights\", \"bodysuit\", \"corset\", \"harness\", \"bondage\", \"garter\", \"shorts\", \"belt\", \"choker\", \"necklace\", \"earring\", \"sleeve\", \"cape\", \"hood\", \"veil\", \"uniform\", \"下着\", \"パンツ\", \"ブラジャー\", \"水着\", \"ストッキング\", \"内衣\", \"内裤\", \"泳衣\", \"бельё\", \"белье\", \"трус\", \"лифчик\", \"купальник\", \"чулк\", \"cloth\", \"outfit\", \"costume\", \"dress\", \"skirt\", \"shirt\", \"jacket\", \"coat\", \"pants\", \"trousers\", \"shoe\", \"boot\", \"sock\", \"glove\", \"hat\", \"ribbon\", \"accessory\", \"衣装\", \"服\", \"スカート\", \"靴\", \"帽子\", \"衣服\", \"裙\", \"鞋\", \"одеж\", \"костюм\", \"юбк\", \"обув\", \"плать\", \"куртк\", \"перчат\"}) {
             if (name.find(token) != std::string::npos) { clothing = true; break; }
         }
         const int panel = MorphPanelSlot(pmx.morphs[i].panel);
