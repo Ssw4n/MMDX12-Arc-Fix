@@ -1048,3 +1048,38 @@ replace("src/app/UiStudio.cpp",
             changed = true;
         }
         ImGui::TextDisabled("Raster AO algorithm; RTAO remains separate.");''')
+
+
+# V17.5 phase 1: non-destructive PMX physics diagnostics.
+replace("src/anim/Physics.cpp",
+        "    int orphans = 0;",
+        """    int invalidJointCount = 0, invalidBoneCount = 0, unboundDynamicCount = 0;
+    int kinematicCount = 0, dynamicModeCount = 0, hybridModeCount = 0;
+    for (const PmxJoint& pj : model.joints) {
+        if (pj.rigidBodyA < 0 || pj.rigidBodyA >= bodyTotal ||
+            pj.rigidBodyB < 0 || pj.rigidBodyB >= bodyTotal ||
+            pj.rigidBodyA == pj.rigidBodyB) ++invalidJointCount;
+    }
+    for (int i = 0; i < bodyTotal; ++i) {
+        const auto& pr = model.rigidBodies[i];
+        if (pr.boneIndex < 0 || pr.boneIndex >= boneCount) ++invalidBoneCount;
+        if (pr.physicsMode == 0) ++kinematicCount;
+        else if (pr.physicsMode == 2) ++hybridModeCount;
+        else ++dynamicModeCount;
+        if (pr.physicsMode != 0 && !jointed[i]) ++unboundDynamicCount;
+    }
+    LOG_INFO("Arc physics diagnostics: bones=%d bodies=%d kinematic=%d dynamic=%d hybrid=%d",
+        boneCount, bodyTotal, kinematicCount, dynamicModeCount, hybridModeCount);
+    LOG_INFO("Arc physics diagnostics: invalid joints=%d unbound bodies=%d unjointed dynamic=%d",
+        invalidJointCount, invalidBoneCount, unboundDynamicCount);
+    int orphans = 0;""")
+replace("src/anim/Physics.cpp",
+        "        if (pj.rigidBodyA >= 0 && pj.rigidBodyA < bodyTotal) jointed[pj.rigidBodyA] = true;\n        if (pj.rigidBodyB >= 0 && pj.rigidBodyB < bodyTotal) jointed[pj.rigidBodyB] = true;",
+        """        if (pj.rigidBodyA < 0 || pj.rigidBodyA >= bodyTotal ||
+            pj.rigidBodyB < 0 || pj.rigidBodyB >= bodyTotal ||
+            pj.rigidBodyA == pj.rigidBodyB) continue;
+        jointed[pj.rigidBodyA] = true;
+        jointed[pj.rigidBodyB] = true;""")
+replace("src/anim/Physics.cpp",
+        "    if (dt > 0) {",
+        "    if (std::isfinite(dt) && dt > 0) {")
