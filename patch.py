@@ -1995,11 +1995,11 @@ replace("src/app/UiStudioPose.cpp",
         """        std::string name = pmx.morphs[i].name + " " + pmx.morphs[i].nameEn;
         for (char& ch : name) if (ch >= 'A' && ch <= 'Z') ch += 'a' - 'A';
         bool clothing = false;
-        for (const char* token : {\"panty\", \"panties\", \"underwear\", \"lingerie\", \"bra_\", \"bra \", \"[off]bra\", \"[on]bra\", \"bikini\", \"swimsuit\", \"stocking\", \"tights\", \"bodysuit\", \"corset\", \"harness\", \"bondage\", \"garter\", \"shorts\", \"belt\", \"choker\", \"necklace\", \"earring\", \"sleeve\", \"cape\", \"hood\", \"veil\", \"uniform\", \"下着\", \"パンツ\", \"ブラジャー\", \"水着\", \"ストッキング\", \"内衣\", \"内裤\", \"泳衣\", \"бельё\", \"белье\", \"трус\", \"лифчик\", \"купальник\", \"чулк\", \"cloth\", \"outfit\", \"costume\", \"dress\", \"skirt\", \"shirt\", \"jacket\", \"coat\", \"pants\", \"trousers\", \"shoe\", \"boot\", \"sock\", \"glove\", \"hat\", \"ribbon\", \"accessory\", \"衣装\", \"服\", \"スカート\", \"靴\", \"帽子\", \"衣服\", \"裙\", \"鞋\", \"одеж\", \"костюм\", \"юбк\", \"обув\", \"плать\", \"куртк\", \"перчат\"}) {
+        for (const char* token : {\"panty\", \"panties\", \"underwear\", \"lingerie\", \"bra_\", \"bra \", \"[off]bra\", \"[on]bra\", \"bikini\", \"swimsuit\", \"stocking\", \"tights\", \"bodysuit\", \"corset\", \"harness\", \"bondage\", \"garter\", \"shorts\", \"belt\", \"choker\", \"necklace\", \"earring\", \"sleeve\", \"cape\", \"hood\", \"veil\", \"uniform\", \"下着\", \"パンツ\", \"ブラジャー\", \"水着\", \"ストッキング\", \"内衣\", \"内裤\", \"泳衣\", \"бельё\", \"белье\", \"трус\", \"лифчик\", \"купальник\", \"чулк\", \"cloth\", \"outfit\", \"costume\", \"dress\", \"skirt\", \"shirt\", \"jacket\", \"coat\", \"pants\", \"trousers\", \"shoe\", \"boot\", \"sock\", \"glove\", \"hat\", \"ribbon\", \"accessory\", \"accessories\", \"suit\", \"armor\", \"armour\", \"bodice\", \"leotard\", \"vest\", \"blouse\", \"trenchcoat\", \"cardigan\", \"sweater\", \"hoodie\", \"sandal\", \"heel\", \"bracelet\", \"anklet\", \"headband\", \"hairpin\", \"衣類\", \"装飾品\", \"饰品\", \"配饰\", \"аксессуар\", \"衣装\", \"服\", \"スカート\", \"靴\", \"帽子\", \"衣服\", \"裙\", \"鞋\", \"одеж\", \"костюм\", \"юбк\", \"обув\", \"плать\", \"куртк\", \"перчат\"}) {
             if (name.find(token) != std::string::npos) { clothing = true; break; }
         }
         bool tattoo = false;
-        for (const char* token : {"tattoo", "タトゥー", "刺青", "入れ墨", "纹身", "紋身", "тату", "татуировка"}) {
+        for (const char* token : {"tattoo", "bitch marking", "body marking", "skin marking", "body paint", "bodypaint", "temporary tattoo", "タトゥー", "刺青", "入れ墨", "纹身", "紋身", "тату", "татуировка"}) {
             if (name.find(token) != std::string::npos) { tattoo = true; break; }
         }
         const int panel = MorphPanelSlot(pmx.morphs[i].panel);
