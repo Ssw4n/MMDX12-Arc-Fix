@@ -1989,7 +1989,7 @@ replace("src/studio/PhysicsBake.cpp",
 # V17.9.2: clothing is a group within Morphs, not an inspector tab.
 replace("src/app/UiStudioPose.cpp",
         "    std::vector<int> slots[4];",
-        "    std::vector<int> slots[5];")
+        "    std::vector<int> slots[6];")
 replace("src/app/UiStudioPose.cpp",
         "        slots[MorphPanelSlot(pmx.morphs[i].panel)].push_back((int)i);",
         """        std::string name = pmx.morphs[i].name + " " + pmx.morphs[i].nameEn;
@@ -1998,17 +1998,21 @@ replace("src/app/UiStudioPose.cpp",
         for (const char* token : {\"panty\", \"panties\", \"underwear\", \"lingerie\", \"bra_\", \"bra \", \"[off]bra\", \"[on]bra\", \"bikini\", \"swimsuit\", \"stocking\", \"tights\", \"bodysuit\", \"corset\", \"harness\", \"bondage\", \"garter\", \"shorts\", \"belt\", \"choker\", \"necklace\", \"earring\", \"sleeve\", \"cape\", \"hood\", \"veil\", \"uniform\", \"下着\", \"パンツ\", \"ブラジャー\", \"水着\", \"ストッキング\", \"内衣\", \"内裤\", \"泳衣\", \"бельё\", \"белье\", \"трус\", \"лифчик\", \"купальник\", \"чулк\", \"cloth\", \"outfit\", \"costume\", \"dress\", \"skirt\", \"shirt\", \"jacket\", \"coat\", \"pants\", \"trousers\", \"shoe\", \"boot\", \"sock\", \"glove\", \"hat\", \"ribbon\", \"accessory\", \"衣装\", \"服\", \"スカート\", \"靴\", \"帽子\", \"衣服\", \"裙\", \"鞋\", \"одеж\", \"костюм\", \"юбк\", \"обув\", \"плать\", \"куртк\", \"перчат\"}) {
             if (name.find(token) != std::string::npos) { clothing = true; break; }
         }
+        bool tattoo = false;
+        for (const char* token : {"tattoo", "タトゥー", "刺青", "入れ墨", "纹身", "紋身", "тату", "татуировка"}) {
+            if (name.find(token) != std::string::npos) { tattoo = true; break; }
+        }
         const int panel = MorphPanelSlot(pmx.morphs[i].panel);
-        slots[clothing ? 3 : (panel == 3 ? 4 : panel)].push_back((int)i);""")
+        slots[tattoo ? 4 : clothing ? 3 : (panel == 3 ? 5 : panel)].push_back((int)i);""")
 replace("src/app/UiStudioPose.cpp",
         "    for (int s = 0; s < 4; ++s) {",
-        "    for (int s = 0; s < 5; ++s) {")
+        "    for (int s = 0; s < 6; ++s) {")
 replace("src/app/UiStudioPose.cpp",
         "Tr(kMorphPanelNames[s]), (int)slots[s].size()",
-        "(s == 3 ? \"Clothing\" : Tr(kMorphPanelNames[s == 4 ? 3 : s])), (int)slots[s].size()")
+        "(s == 3 ? \"Clothing\" : s == 4 ? \"Tattoo\" : Tr(kMorphPanelNames[s == 5 ? 3 : s])), (int)slots[s].size()")
 replace("src/app/UiStudioPose.cpp",
         "slots[2].empty() && slots[3].empty()",
-        "slots[2].empty() && slots[3].empty() && slots[4].empty()")
+        "slots[2].empty() && slots[3].empty() && slots[4].empty() && slots[5].empty()")
 
 # V17.9.3: bounded automatic physics trace; no UI or settings changes.
 replace("src/anim/Physics.cpp",
