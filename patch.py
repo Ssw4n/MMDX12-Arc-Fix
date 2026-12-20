@@ -2037,3 +2037,38 @@ replace("src/anim/Physics.cpp",
             c->setOverrideNumSolverIterations(80);
         }
         s.world.addConstraint(c.get());""")
+
+
+# V17.9.1: preserve simulated local transforms during post-physics append evaluation.
+replace("src/anim/ModelInstance.cpp",
+        "    if (physicsEnabled_ && physics_ && physics_->HasDynamicBodies()) RunPhysics(physicsDt);",
+        """    physicsResult_.assign(n, -1);
+    if (physicsEnabled_ && physics_ && physics_->HasDynamicBodies()) RunPhysics(physicsDt);""")
+replace("src/anim/ModelInstance.cpp",
+        """    for (size_t i = afterPhysicsBegin_; i < order_.size(); ++i) EvaluateAppendAndIk(order_[i]);""",
+        """    for (size_t i = afterPhysicsBegin_; i < order_.size(); ++i) {
+        const int b = order_[i];
+        // A simulated bone already has a local transform reconstructed from Bullet.
+        // Rebuilding it from animation here discards that result.
+        if (physicsResult_[b] >= 0) continue;
+        EvaluateAppendAndIk(b);
+    }""")
+replace("src/anim/ModelInstance.cpp",
+        """                const XMFLOAT4 r = AnimRotation(a);
+                ar = XMLoadFloat4(&r);""",
+        """                if (physicsEnabled_ && physicsResult_.size() == bones_.size() && physicsResult_[a] >= 0) {
+                    ar = XMQuaternionRotationMatrix(XMLoadFloat4x4(&bones_[a].local));
+                    // The simulated local rotation already includes IK.
+                    XMStoreFloat4(&s.appendR, XMQuaternionSlerp(XMQuaternionIdentity(), ar, pb.appendRatio));
+                } else {
+                    const XMFLOAT4 r = AnimRotation(a);
+                    ar = XMLoadFloat4(&r);
+                }""")
+replace("src/anim/ModelInstance.cpp",
+        "            ar = XMQuaternionMultiply(ar, XMLoadFloat4(&bones_[a].ikR));",
+        """            if (!(physicsEnabled_ && physicsResult_.size() == bones_.size() && physicsResult_[a] >= 0 &&
+                  ((pb.flags & PmxBone_AppendLocal) || !aHasAppend)))
+                ar = XMQuaternionMultiply(ar, XMLoadFloat4(&bones_[a].ikR));""")
+replace("src/anim/ModelInstance.cpp",
+        "    for (size_t i = 0; i < afterPhysicsBegin_; ++i) EvaluateAppendAndIk(order_[i]);\n    physicsResult_.assign(n, -1);",
+        "    physicsResult_.assign(n, -1);\n    for (size_t i = 0; i < afterPhysicsBegin_; ++i) EvaluateAppendAndIk(order_[i]);")
