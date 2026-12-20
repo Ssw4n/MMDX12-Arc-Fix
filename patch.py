@@ -2076,3 +2076,54 @@ replace("src/anim/ModelInstance.cpp",
 replace("src/anim/ModelInstance.cpp",
         "    for (size_t i = 0; i < afterPhysicsBegin_; ++i) EvaluateAppendAndIk(order_[i]);\n    physicsResult_.assign(n, -1);",
         "    physicsResult_.assign(n, -1);\n    for (size_t i = 0; i < afterPhysicsBegin_; ++i) EvaluateAppendAndIk(order_[i]);")
+
+
+# V17.9.3: bounded automatic physics trace; no UI or settings changes.
+replace("src/anim/Physics.cpp",
+        "    int arcPreset = 0;",
+        "    unsigned arcTraceSamples = 0;\n    int arcPreset = 0;")
+replace("src/anim/Physics.cpp",
+        "    out.clear();\n    for (const Impl::Body& b : impl_->bodies) {",
+        """    out.clear();
+    const unsigned sample = impl_->arcTraceSamples++;
+    const bool trace = sample < 600 && sample % 30 == 0;
+    if (trace) LOG_INFO("ArcTrace world=%p sample=%u bodies=%d", (void*)impl_.get(), sample, (int)impl_->bodies.size());
+    if (trace) {
+        for (size_t i = 0; i < impl_->bodies.size(); ++i) {
+            const auto& b = impl_->bodies[i];
+            if (b.mode == 0) continue;
+            const auto& t = b.rb->getWorldTransform();
+            const auto p = t.getOrigin();
+            const auto q = t.getRotation();
+            LOG_INFO("ArcTrace body=%d bone=%d mode=%d p=%.5f,%.5f,%.5f q=%.5f,%.5f,%.5f,%.5f",
+                     (int)i, b.bone, (int)b.mode, (double)p.x(), (double)p.y(), (double)p.z(),
+                     (double)q.x(), (double)q.y(), (double)q.z(), (double)q.w());
+        }
+    }
+    for (const Impl::Body& b : impl_->bodies) {""")
+replace("src/anim/ModelInstance.h",
+        "    void RunPhysics(float dt);",
+        "    unsigned arcTracePoseSamples_ = 0;\n    void RunPhysics(float dt);")
+replace("src/anim/ModelInstance.cpp",
+        "    physicsResult_.assign(n, -1);\n    for (size_t i = 0; i < afterPhysicsBegin_;",
+        "    const bool arcTrace = physicsEnabled_ && physics_ && arcTracePoseSamples_ < 600 && arcTracePoseSamples_ % 30 == 0;\n    if (physicsEnabled_ && physics_) ++arcTracePoseSamples_;\n    physicsResult_.assign(n, -1);\n    for (size_t i = 0; i < afterPhysicsBegin_;")
+replace("src/anim/ModelInstance.cpp",
+        "    for (size_t i = afterPhysicsBegin_; i < order_.size(); ++i) {",
+        """    const auto arcTraceBones = [&](const char* stage) {
+        if (!arcTrace) return;
+        for (int i = 0; i < n; ++i) {
+            if (physicsResult_[i] < 0) continue;
+            const auto& w = bones_[i].world;
+            const auto q = XMQuaternionRotationMatrix(XMLoadFloat4x4(&w));
+            XMFLOAT4 qr;
+            XMStoreFloat4(&qr, q);
+            LOG_INFO("ArcTrace model=%p sample=%u stage=%s bone=%d name=%s p=%.5f,%.5f,%.5f q=%.5f,%.5f,%.5f,%.5f",
+                     (void*)this, arcTracePoseSamples_-1, stage, i, pbones[i].name.c_str(),
+                     w._41,w._42,w._43,qr.x,qr.y,qr.z,qr.w);
+        }
+    };
+    arcTraceBones("before-post");
+    for (size_t i = afterPhysicsBegin_; i < order_.size(); ++i) {""")
+replace("src/anim/ModelInstance.cpp",
+        "        EvaluateAppendAndIk(b);\n    }\n    for (int i = 0; i < n; ++i) {",
+        "        EvaluateAppendAndIk(b);\n    }\n    arcTraceBones(\"after-post\");\n    for (int i = 0; i < n; ++i) {")
