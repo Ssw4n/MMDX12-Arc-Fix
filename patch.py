@@ -1217,28 +1217,7 @@ replace("src/anim/Physics.cpp",
         jointed[pj.rigidBodyB] = true;""")
 replace("src/anim/Physics.cpp",
         "    int orphans = 0;",
-        """    std::vector<bool> complexMechanism(bodyTotal, false);
-    for (int i = 0; i < bodyTotal; ++i) {
-        const auto& pr = model.rigidBodies[(size_t)i];
-        complexMechanism[i] = jointed[i] && pr.physicsMode != 0 && pr.boneIndex < 0;
-    }
-    // Propagate through dynamic links only; shared kinematic anchors must not merge rigs.
-    for (int pass = 0; pass < bodyTotal; ++pass) {
-        bool changed = false;
-        for (const auto& j : model.joints) {
-            const int a = j.rigidBodyA, b = j.rigidBodyB;
-            if (a < 0 || b < 0 || a >= bodyTotal || b >= bodyTotal || a == b) continue;
-            if (model.rigidBodies[a].physicsMode == 0 || model.rigidBodies[b].physicsMode == 0) continue;
-            if (complexMechanism[a] == complexMechanism[b]) continue;
-            complexMechanism[a] = complexMechanism[b] = true;
-            changed = true;
-        }
-        if (!changed) break;
-    }
-    int complexCount = 0;
-    for (bool v : complexMechanism) if (v) ++complexCount;
-    LOG_INFO("Arc compatibility: %d bodies in auxiliary dynamic mechanisms", complexCount);
-    int invalidJointCount = 0, invalidBoneCount = 0, unboundDynamicCount = 0;
+        """    int invalidJointCount = 0, invalidBoneCount = 0, unboundDynamicCount = 0;
     int breastBodies = 0, hairBodies = 0, clothingBodies = 0;
     for (const PmxJoint& pj : model.joints) {
         if (pj.rigidBodyA < 0 || pj.rigidBodyA >= bodyTotal ||
@@ -2031,53 +2010,6 @@ replace("src/app/UiStudioPose.cpp",
         "slots[2].empty() && slots[3].empty()",
         "slots[2].empty() && slots[3].empty() && slots[4].empty()")
 
-# V17.9: preserve auxiliary dynamic mechanisms and improve convergence locally.
-replace("src/anim/Physics.cpp",
-        "        info.m_additionalDamping = true;",
-        "        info.m_additionalDamping = !complexMechanism[s.bodies.size()];")
-replace("src/anim/Physics.cpp",
-        "        s.world.addConstraint(c.get());",
-        """        if (complexMechanism[pj.rigidBodyA] || complexMechanism[pj.rigidBodyB]) {
-            c->setOverrideNumSolverIterations(80);
-        }
-        s.world.addConstraint(c.get());""")
-
-
-# V17.9.1: preserve simulated local transforms during post-physics append evaluation.
-replace("src/anim/ModelInstance.cpp",
-        "    if (physicsEnabled_ && physics_ && physics_->HasDynamicBodies()) RunPhysics(physicsDt);",
-        """    physicsResult_.assign(n, -1);
-    if (physicsEnabled_ && physics_ && physics_->HasDynamicBodies()) RunPhysics(physicsDt);""")
-replace("src/anim/ModelInstance.cpp",
-        """    for (size_t i = afterPhysicsBegin_; i < order_.size(); ++i) EvaluateAppendAndIk(order_[i]);""",
-        """    for (size_t i = afterPhysicsBegin_; i < order_.size(); ++i) {
-        const int b = order_[i];
-        // A simulated bone already has a local transform reconstructed from Bullet.
-        // Rebuilding it from animation here discards that result.
-        if (physicsResult_[b] >= 0) continue;
-        EvaluateAppendAndIk(b);
-    }""")
-replace("src/anim/ModelInstance.cpp",
-        """                const XMFLOAT4 r = AnimRotation(a);
-                ar = XMLoadFloat4(&r);""",
-        """                if (physicsEnabled_ && physicsResult_.size() == bones_.size() && physicsResult_[a] >= 0) {
-                    ar = XMQuaternionRotationMatrix(XMLoadFloat4x4(&bones_[a].local));
-                    // The simulated local rotation already includes IK.
-                    XMStoreFloat4(&s.appendR, XMQuaternionSlerp(XMQuaternionIdentity(), ar, pb.appendRatio));
-                } else {
-                    const XMFLOAT4 r = AnimRotation(a);
-                    ar = XMLoadFloat4(&r);
-                }""")
-replace("src/anim/ModelInstance.cpp",
-        "            ar = XMQuaternionMultiply(ar, XMLoadFloat4(&bones_[a].ikR));",
-        """            if (!(physicsEnabled_ && physicsResult_.size() == bones_.size() && physicsResult_[a] >= 0 &&
-                  ((pb.flags & PmxBone_AppendLocal) || !aHasAppend)))
-                ar = XMQuaternionMultiply(ar, XMLoadFloat4(&bones_[a].ikR));""")
-replace("src/anim/ModelInstance.cpp",
-        "    for (size_t i = 0; i < afterPhysicsBegin_; ++i) EvaluateAppendAndIk(order_[i]);\n    physicsResult_.assign(n, -1);",
-        "    physicsResult_.assign(n, -1);\n    for (size_t i = 0; i < afterPhysicsBegin_; ++i) EvaluateAppendAndIk(order_[i]);")
-
-
 # V17.9.3: bounded automatic physics trace; no UI or settings changes.
 replace("src/anim/Physics.cpp",
         "    int arcPreset = 0;",
@@ -2105,25 +2037,25 @@ replace("src/anim/ModelInstance.h",
         "    void RunPhysics(float dt);",
         "    unsigned arcTracePoseSamples_ = 0;\n    void RunPhysics(float dt);")
 replace("src/anim/ModelInstance.cpp",
-        "    physicsResult_.assign(n, -1);\n    for (size_t i = 0; i < afterPhysicsBegin_;",
-        "    const bool arcTrace = physicsEnabled_ && physics_ && arcTracePoseSamples_ < 600 && arcTracePoseSamples_ % 30 == 0;\n    if (physicsEnabled_ && physics_) ++arcTracePoseSamples_;\n    physicsResult_.assign(n, -1);\n    for (size_t i = 0; i < afterPhysicsBegin_;")
+        "    if (physicsEnabled_ && physics_ && physics_->HasDynamicBodies()) RunPhysics(physicsDt);",
+        """    physicsResult_.assign(n, -1);
+    const bool arcTrace = physicsEnabled_ && physics_ && physics_->HasDynamicBodies() && arcTracePoseSamples_ < 600 && arcTracePoseSamples_ % 30 == 0;
+    if (physicsEnabled_ && physics_ && physics_->HasDynamicBodies()) ++arcTracePoseSamples_;
+    if (physicsEnabled_ && physics_ && physics_->HasDynamicBodies()) RunPhysics(physicsDt);""")
 replace("src/anim/ModelInstance.cpp",
-        "    for (size_t i = afterPhysicsBegin_; i < order_.size(); ++i) {",
+        "    for (size_t i = afterPhysicsBegin_; i < order_.size(); ++i) EvaluateAppendAndIk(order_[i]);",
         """    const auto arcTraceBones = [&](const char* stage) {
         if (!arcTrace) return;
         for (int i = 0; i < n; ++i) {
             if (physicsResult_[i] < 0) continue;
             const auto& w = bones_[i].world;
-            const auto q = XMQuaternionRotationMatrix(XMLoadFloat4x4(&w));
             XMFLOAT4 qr;
-            XMStoreFloat4(&qr, q);
+            XMStoreFloat4(&qr, XMQuaternionRotationMatrix(XMLoadFloat4x4(&w)));
             LOG_INFO("ArcTrace model=%p sample=%u stage=%s bone=%d name=%s p=%.5f,%.5f,%.5f q=%.5f,%.5f,%.5f,%.5f",
                      (void*)this, arcTracePoseSamples_-1, stage, i, pbones[i].name.c_str(),
                      w._41,w._42,w._43,qr.x,qr.y,qr.z,qr.w);
         }
     };
     arcTraceBones("before-post");
-    for (size_t i = afterPhysicsBegin_; i < order_.size(); ++i) {""")
-replace("src/anim/ModelInstance.cpp",
-        "        EvaluateAppendAndIk(b);\n    }\n    for (int i = 0; i < n; ++i) {",
-        "        EvaluateAppendAndIk(b);\n    }\n    arcTraceBones(\"after-post\");\n    for (int i = 0; i < n; ++i) {")
+    for (size_t i = afterPhysicsBegin_; i < order_.size(); ++i) EvaluateAppendAndIk(order_[i]);
+    arcTraceBones("after-post");""")
