@@ -1083,3 +1083,50 @@ replace("src/anim/Physics.cpp",
 replace("src/anim/Physics.cpp",
         "    if (dt > 0) {",
         "    if (std::isfinite(dt) && dt > 0) {")
+
+
+# V17.5: reversible per-body stabilization for quality presets.
+replace("src/anim/Physics.cpp",
+        "        uint8_t mode = 0;",
+        "        uint8_t mode = 0;\n        btScalar originalLinearDamping = 0, originalAngularDamping = 0;\n        btScalar originalCcdThreshold = 0, originalCcdRadius = 0;")
+replace("src/anim/Physics.cpp",
+        "        b.rb->setSleepingThresholds(0.01f, XMConvertToRadians(0.1f));",
+        """        b.originalLinearDamping = b.rb->getLinearDamping();
+        b.originalAngularDamping = b.rb->getAngularDamping();
+        b.originalCcdThreshold = b.rb->getCcdMotionThreshold();
+        b.originalCcdRadius = b.rb->getCcdSweptSphereRadius();
+        b.rb->setSleepingThresholds(0.01f, XMConvertToRadians(0.1f));""")
+replace("src/anim/Physics.cpp",
+        "    solver.m_splitImpulsePenetrationThreshold = s.baseSplitThreshold;\n    return true;\n}\n\nvoid PhysicsWorld::Reset(",
+        """    solver.m_splitImpulsePenetrationThreshold = s.baseSplitThreshold;
+    for (auto& b : s.bodies) {
+        if (b.mode == 0) continue;
+        b.rb->setDamping(b.originalLinearDamping, b.originalAngularDamping);
+        b.rb->setCcdMotionThreshold(b.originalCcdThreshold);
+        b.rb->setCcdSweptSphereRadius(b.originalCcdRadius);
+        if (preset >= 2) {
+            btVector3 center;
+            btScalar radius;
+            b.shape->getBoundingSphere(center, radius);
+            if (std::isfinite(radius) && radius > btScalar(0.01)) {
+                b.rb->setCcdMotionThreshold(radius * btScalar(0.5));
+                b.rb->setCcdSweptSphereRadius(radius * btScalar(0.1));
+            }
+        }
+    }
+    return true;
+}
+
+void PhysicsWorld::Reset(""")
+replace("src/anim/Physics.cpp",
+        "        info.m_linearDamping = pr.linearDamping;\n        info.m_angularDamping = pr.angularDamping;\n        info.m_restitution = pr.restitution;\n        info.m_friction = pr.friction;",
+        """        const auto finiteOr = [](float value, float fallback) {
+            return std::isfinite(value) ? value : fallback;
+        };
+        info.m_linearDamping = finiteOr(pr.linearDamping, 0.0f);
+        info.m_angularDamping = finiteOr(pr.angularDamping, 0.0f);
+        info.m_restitution = finiteOr(pr.restitution, 0.0f);
+        info.m_friction = finiteOr(pr.friction, 0.5f);""")
+replace("src/anim/Physics.cpp",
+        "            mass = std::clamp(pr.mass, 1e-3f, kMaxMass);",
+        "            mass = std::clamp(std::isfinite(pr.mass) ? pr.mass : 1.0f, 1e-3f, kMaxMass);")
