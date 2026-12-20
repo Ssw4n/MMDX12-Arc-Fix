@@ -978,3 +978,73 @@ replace("src/app/UiStudioBake.cpp",
 replace("src/studio/PhysicsBake.cpp",
         "    inst.SetHighPrecisionPhysics(options.highPrecisionPhysics);",
         "    inst.SetPhysicsPrecisionPreset(options.highPrecisionPhysics ? std::max(1, options.arcPhysicsPreset) : 0);")
+
+
+# V17.4.1: conservative physics presets, preserve stock collision response.
+replace("src/anim/Physics.cpp",
+        "int ArcFactor() const { return arcPreset == 3 ? 4 : arcPreset == 2 ? 3 : arcPreset == 1 ? 2 : 1; }",
+        "int ArcFactor() const { return arcPreset >= 2 ? 2 : 1; }")
+replace("src/anim/Physics.cpp",
+        "const int iterations = preset == 3 ? 80 : preset == 2 ? 60 : 40;",
+        "const int iterations = preset == 3 ? 24 : preset == 2 ? 20 : 16;")
+replace("src/anim/Physics.cpp",
+        "solver.m_splitImpulse = preset ? true : s.baseSplitImpulse;",
+        "solver.m_splitImpulse = s.baseSplitImpulse;")
+replace("src/anim/Physics.cpp",
+        "solver.m_splitImpulsePenetrationThreshold = preset ? btScalar(-0.02) : s.baseSplitThreshold;",
+        "solver.m_splitImpulsePenetrationThreshold = s.baseSplitThreshold;")
+replace("src/anim/Physics.cpp",
+        "s.world.stepSimulation(dt, s.Substeps(maxSubsteps), s.Substep());",
+        """const int budget = s.arcPreset ? std::max(s.Substeps(maxSubsteps),
+            std::min(32, static_cast<int>(std::ceil(std::min(dt, 0.25f) / s.Substep())) + 1)) : maxSubsteps;
+        s.world.stepSimulation(dt, budget, s.Substep());""")
+replace("src/anim/Physics.cpp",
+        "for (float t = 0; t < settleSeconds; t += 1.0f / 60.0f) {",
+        "for (float t = 0; t < (s.arcPreset == 3 ? std::max(settleSeconds, 0.5f) : settleSeconds); t += 1.0f / 60.0f) {")
+replace("src/app/UiStudio.cpp",
+        '{"Standard (120 Hz)", "High (240 Hz)", "Ultra (360 Hz)", "Cinematic (480 Hz)"}',
+        '{"Standard (120 Hz)", "Balanced (120 Hz)", "High Quality (240 Hz)", "Cinematic (240 Hz)"}')
+
+# V17.4.1: independent stock/enhanced SSAO selection, keep the tested GTAO branch.
+replace("src/app/Settings.h",
+        "    bool arcGtao = false;",
+        "    bool arcGtao = false;\n    bool arcEnhancedSsao = true;")
+replace("src/render/RenderTypes.h",
+        "    bool arcGtao = false;",
+        "    bool arcGtao = false;\n    bool arcEnhancedSsao = true;")
+replace("src/app/Settings.cpp",
+        '        if (key == "arcGtao") { if (ParseBool(value, b)) arcGtao = b; continue; }',
+        '        if (key == "arcGtao") { if (ParseBool(value, b)) arcGtao = b; continue; }\n        if (key == "arcEnhancedSsao") { if (ParseBool(value, b)) arcEnhancedSsao = b; continue; }')
+replace("src/app/Settings.cpp",
+        '    std::fprintf(f, "arcFilmic=%d\\narcGtao=%d\\narcPhysicsPreset=%d\\n", arcFilmic ? 1 : 0, arcGtao ? 1 : 0, arcPhysicsPreset);',
+        '    std::fprintf(f, "arcFilmic=%d\\narcGtao=%d\\narcPhysicsPreset=%d\\narcEnhancedSsao=%d\\n", arcFilmic ? 1 : 0, arcGtao ? 1 : 0, arcPhysicsPreset, arcEnhancedSsao ? 1 : 0);')
+replace("src/app/App.cpp",
+        "    rs.arcGtao = settings_.arcGtao;",
+        "    rs.arcGtao = settings_.arcGtao;\n    rs.arcEnhancedSsao = settings_.arcEnhancedSsao;")
+replace("src/render/Passes.cpp",
+        "pc.settings.arcGtao ? -16.0f : 16.0f",
+        "pc.settings.arcGtao ? -16.0f : (pc.settings.arcEnhancedSsao ? 16.0f : 0.0f)")
+replace("shaders/ssao.hlsl",
+        "        validWeight += 1.0;",
+        """        if (gP0.y == 0.0) {
+            float sz = LinearZ(sd);
+            float range = smoothstep(0.0, 1.0, radius / max(abs(P.z - sz), 1e-3));
+            occlusion += (sz <= sp.z - 0.02 * P.z * 0.01 - 0.03 ? 1.0 : 0.0) * range;
+            continue;
+        }
+        validWeight += 1.0;""")
+replace("shaders/ssao.hlsl",
+        "float ao = 1.0 - occlusion / max(validWeight, 1.0);",
+        "float ao = 1.0 - occlusion / (gP0.y == 0.0 ? float(count) : max(validWeight, 1.0));")
+replace("src/app/UiStudio.cpp",
+        '''        changed |= ImGui::Checkbox("GTAO (raster ambient occlusion)", &settings_.arcGtao);
+        ImGui::TextDisabled("GTAO uses SSAO's master switch; RTAO remains separate.");''',
+        '''        int aoMode = !settings_.ssao ? 0 : settings_.arcGtao ? 3 : settings_.arcEnhancedSsao ? 2 : 1;
+        const char* aoNames[] = {"Off", "Original SSAO", "Enhanced SSAO", "GTAO"};
+        if (ImGui::Combo("Ambient occlusion", &aoMode, aoNames, 4)) {
+            settings_.ssao = aoMode != 0;
+            settings_.arcGtao = aoMode == 3;
+            settings_.arcEnhancedSsao = aoMode == 2;
+            changed = true;
+        }
+        ImGui::TextDisabled("Raster AO algorithm; RTAO remains separate.");''')
