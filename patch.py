@@ -1313,26 +1313,20 @@ replace("src/anim/Physics.cpp",
         btVector3 linearHi(safeJoint(pj.linearMax.x), safeJoint(pj.linearMax.y), safeJoint(pj.linearMax.z));
         btVector3 angularLo(safeJoint(pj.angularMin.x), safeJoint(pj.angularMin.y), safeJoint(pj.angularMin.z));
         btVector3 angularHi(safeJoint(pj.angularMax.x), safeJoint(pj.angularMax.y), safeJoint(pj.angularMax.z));
-        for (int axis = 0; axis < 3; ++axis) {
-            if (linearLo[axis] > linearHi[axis]) std::swap(linearLo[axis], linearHi[axis]);
-            if (angularLo[axis] > angularHi[axis]) std::swap(angularLo[axis], angularHi[axis]);
-        }
+        // Preserve Bullet free axes: lower > upper is intentional.
         c->setLinearLowerLimit(linearLo);
         c->setLinearUpperLimit(linearHi);
         c->setAngularLowerLimit(angularLo);
         c->setAngularUpperLimit(angularHi);
         const float rawSprings[6] = {pj.springLinear.x, pj.springLinear.y, pj.springLinear.z,
                                      pj.springAngular.x, pj.springAngular.y, pj.springAngular.z};
-        bool hasSpring = false;
         for (int i = 0; i < 6; ++i) {
             if (!std::isfinite(rawSprings[i])) continue;
-            const float stiffness = std::clamp(rawSprings[i], 0.0f, 1000000.0f);
-            if (stiffness <= 0.0f) continue;
+            const float stiffness = rawSprings[i];
+            if (stiffness == 0.0f) continue;
             c->enableSpring(i, true);
             c->setStiffness(i, stiffness);
-            hasSpring = true;
-        }
-        if (hasSpring) c->setEquilibriumPoint();""")
+        }""")
 
 # Adaptive per-body tuning is fully reversible; disabling it restores authored PMX behaviour.
 replace("src/anim/Physics.cpp",
@@ -1381,7 +1375,8 @@ replace("src/anim/Physics.cpp",
         b.rb->setDamping(std::clamp(linear, 0.0f, 1.0f), std::clamp(angular, 0.0f, 1.0f));
 
         const bool wantCcd = options.continuousCollision &&
-            (s.arcPreset >= 2 || options.offline || categoryEnabled);
+            (s.arcPreset >= 2 || options.offline || categoryEnabled) &&
+            b.arcClass != ArcBodyClass::Breast;
         if (wantCcd) {
             btVector3 center;
             btScalar radius = 0;
@@ -1585,7 +1580,10 @@ replace("src/anim/ModelInstance.cpp",
             const PmxRigidBody& rb = model_->rigidBodies[(size_t)i];
             if (rb.boneIndex < 0 || rb.boneIndex >= (int)model_->bones.size()) continue;
             ArcBodyClass cls = ArcClassify(rb.name, rb.nameEn);
-            if (cls != ArcBodyClass::Generic) classByBone[(size_t)rb.boneIndex] = cls;
+            auto& boneClass = classByBone[(size_t)rb.boneIndex];
+            if (boneClass == ArcBodyClass::Generic) boneClass = cls;
+            else if (cls != ArcBodyClass::Generic && cls != boneClass)
+                arcSecondary_->physicsDriven[(size_t)rb.boneIndex] = true;
             if (rb.physicsMode != 0 && jointed[(size_t)i])
                 arcSecondary_->physicsDriven[(size_t)rb.boneIndex] = true;
         }
