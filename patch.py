@@ -2078,3 +2078,32 @@ replace("shaders/mmd.hlsl",
 replace("shaders/mmd.hlsl",
         "            float3 fuzz = PbrCustomB(m, uv);",
         "            float3 fuzz = saturate(PbrCustomB(m, uv));")
+
+# V18.1: opt-in legacy PMX material shading, reversible via Arc Enhanced.
+replace("src/app/Settings.h",
+        "    bool arcEnhancedSsao = true;",
+        "    bool arcEnhancedSsao = true;\n    int arcMaterialMode = 0;")
+replace("src/render/RenderTypes.h",
+        "    bool arcEnhancedSsao = true;",
+        "    bool arcEnhancedSsao = true;\n    int arcMaterialMode = 0;")
+replace("src/app/Settings.cpp",
+        "        if (key == \"arcFilmic\") { if (ParseBool(value, b)) arcFilmic = b; continue; }",
+        "        if (key == \"arcMaterialMode\") { if (ParseInt(value, i)) arcMaterialMode = std::clamp(i, 0, 2); continue; }\n        if (key == \"arcFilmic\") { if (ParseBool(value, b)) arcFilmic = b; continue; }")
+replace("src/app/Settings.cpp",
+        "    std::fprintf(f, \"arcOriginalRt=%d\\n\", arcOriginalRt ? 1 : 0);",
+        "    std::fprintf(f, \"arcMaterialMode=%d\\n\", arcMaterialMode);\n    std::fprintf(f, \"arcOriginalRt=%d\\n\", arcOriginalRt ? 1 : 0);")
+replace("src/app/App.cpp",
+        "    rs.arcEnhancedSsao = settings_.arcEnhancedSsao;",
+        "    rs.arcEnhancedSsao = settings_.arcEnhancedSsao;\n    rs.arcMaterialMode = settings_.arcMaterialMode;")
+replace("src/app/UiStudio.cpp",
+        "        changed |= ImGui::Checkbox(\"Filmic tone mapping\", &settings_.arcFilmic);",
+        "        changed |= ImGui::Checkbox(\"Filmic tone mapping\", &settings_.arcFilmic);\n        const char* materialModes[] = {\"Original\", \"Enhanced\", \"Cinematic\"};\n        changed |= ImGui::Combo(\"Material shading\", &settings_.arcMaterialMode, materialModes, 3);")
+replace("src/render/Renderer.cpp",
+        "(settings_.ssr && EffectivePath() == RenderPath::RayTraced) ? 1.0f : 0.0f, 0.0f, 0.0f};",
+        "(settings_.ssr && EffectivePath() == RenderPath::RayTraced) ? 1.0f : 0.0f, float(settings_.arcMaterialMode), 0.0f};")
+replace("shaders/mmd.hlsl",
+        "    if (gSpecularPower > 0.0) {\n        float3 h = normalize(L + V);\n        c += pow(saturate(dot(h, n)), gSpecularPower) * gSpecular * gLightColor * sh;\n    }",
+        "    const bool arcMaterial = gAutoLumParams.z > 0.5 && alpha > 0.9 && !(gFlags & (MAT_STAGE | MAT_FLAT | MAT_TOON_MAP | MAT_SPHERE_ADD | MAT_AUTO_LUMINOUS));\n    if (gSpecularPower > 0.0 && !arcMaterial) {\n        float3 h = normalize(L + V);\n        c += pow(saturate(dot(h, n)), gSpecularPower) * gSpecular * gLightColor * sh;\n    }")
+replace("shaders/mmd.hlsl",
+        "    color += albedoLin * ScreenLightsDiffuse(i.worldPos, n);\n\n    float reflectivity = gReflectivity;",
+        "    color += albedoLin * ScreenLightsDiffuse(i.worldPos, n);\n    if (arcMaterial) {\n        const float strength = gAutoLumParams.z > 1.5 ? 1.0 : 0.55;\n        float pr = clamp(sqrt(2.0 / (max(gSpecularPower, 0.0) + 2.0)), 0.25, 0.95);\n        float variance = max(dot(ddx(n), ddx(n)), dot(ddy(n), ddy(n)));\n        float rough = clamp(pr * pr + min(variance, 0.25), 0.08, 1.0);\n        float3 f0 = lerp(float3(0.035,0.035,0.035), clamp(SrgbToLinear(saturate(gSpecular)), 0.02, 0.12), 0.5);\n        float3 sun = SrgbToLinear(saturate(gLightColor)) * gSunIntensity;\n        float nl = saturate(ndl);\n        float3 spec = PbrSpecularGGX(n, V, L, rough, f0) * sun * nl * saturate(sh);\n        float shape = lerp(0.82, 1.0, smoothstep(-0.25, 0.75, ndl));\n        color *= lerp(1.0, shape, strength);\n        color += min(max(spec, 0.0), 0.6) * strength;\n    }\n\n    float reflectivity = gReflectivity;")
