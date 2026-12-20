@@ -1626,15 +1626,25 @@ replace("src/anim/ModelInstance.cpp",
     }
     if (!std::isfinite(dt) || dt <= 1e-5f) return;
     if (dt > 0.1f) {
-        for (auto& n : arcSecondary_->nodes) n.initialized = false;
+        for (auto& n : arcSecondary_->nodes) {
+            n.initialized = false;
+            n.a = n.b = n.va = n.vb = 0.0f;
+            n.lastParentVelocity = {0, 0, 0};
+        }
         return;
     }
-    dt = std::min(dt, 1.0f / 30.0f);
 
+    // V17.6: preserve elapsed time and bound the integration step to 240 Hz.
     const auto spring = [dt](float& x, float& v, float target, float stiffness, float damping) {
-        v += (target - x) * stiffness * dt;
-        v *= std::exp(-damping * dt);
-        x += v * dt;
+        if (!std::isfinite(x) || !std::isfinite(v)) x = v = 0.0f;
+        if (!std::isfinite(target)) target = 0.0f;
+        const int steps = std::max(1, (int)std::ceil(dt * 240.0f));
+        const float h = dt / steps;
+        for (int step = 0; step < steps; ++step) {
+            v += (target - x) * stiffness * h;
+            v *= std::exp(-damping * h);
+            x += v * h;
+        }
     };
     const auto posOf = [](const XMFLOAT4X4& m) { return XMFLOAT3{m._41, m._42, m._43}; };
     const auto forwardOf = [](const XMFLOAT4X4& m) {
@@ -1685,6 +1695,10 @@ replace("src/anim/ModelInstance.cpp",
                          n.kind == ArcBodyClass::Hair ? arcPhysicsOptions_.hairStrength :
                                                        arcPhysicsOptions_.clothingStrength;
         strength = std::clamp(strength, 0.0f, 2.0f);
+        if (!std::isfinite(strength) || strength <= 0.0f) {
+            n.a = n.b = n.va = n.vb = 0.0f;
+            continue;
+        }
 
         XMFLOAT4X4& local = bones_[(size_t)n.bone].local;
         const float tx = local._41, ty = local._42, tz = local._43;
