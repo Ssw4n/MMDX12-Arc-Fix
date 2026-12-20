@@ -54,7 +54,10 @@ jobs:
           if (-not $passes.Contains('pc.settings.arcGtao ? -16.0f')) { throw 'GTAO/SSAO selection missing' }
           if (-not $passes.Contains('const bool rtAo = pc.path == RenderPath::RayTraced')) { throw 'RTAO isolation missing' }
           if (-not $ao.Contains('if (gP0.y < 0.0)')) { throw 'GTAO shader branch missing' }
-          if (-not $panel.Contains('Physics preset')) { throw 'Physics presets missing' }
+          if (-not $panel.Contains('ImGui::Combo("Quality", &quality, qualityNames, 3)')) { throw 'Physics quality selector missing' }
+          if (-not $panel.Contains('ImGui::Combo("Engine", &engine, engineNames, 3)')) { throw 'Physics engine selector missing' }
+          if (-not $panel.Contains('ImGui::CollapsingHeader("Advanced physics")')) { throw 'Advanced physics controls missing' }
+          if (-not $panel.Contains('settings_.arcPhysicsPreset = quality == 2 ? 3 : quality == 1 ? 2 : 0;')) { throw 'Physics quality mapping missing' }
           if (-not $ribbon.Contains('##rbarcenhanced')) { throw 'Render ribbon entry missing' }
           Write-Host 'Contract checks passed; shader compilation is validated by the application shader loader at runtime.'
       - name: Configure
