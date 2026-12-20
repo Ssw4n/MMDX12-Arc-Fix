@@ -1217,7 +1217,28 @@ replace("src/anim/Physics.cpp",
         jointed[pj.rigidBodyB] = true;""")
 replace("src/anim/Physics.cpp",
         "    int orphans = 0;",
-        """    int invalidJointCount = 0, invalidBoneCount = 0, unboundDynamicCount = 0;
+        """    std::vector<bool> complexMechanism(bodyTotal, false);
+    for (int i = 0; i < bodyTotal; ++i) {
+        const auto& pr = model.rigidBodies[(size_t)i];
+        complexMechanism[i] = jointed[i] && pr.physicsMode != 0 && pr.boneIndex < 0;
+    }
+    // Propagate through dynamic links only; shared kinematic anchors must not merge rigs.
+    for (int pass = 0; pass < bodyTotal; ++pass) {
+        bool changed = false;
+        for (const auto& j : model.joints) {
+            const int a = j.rigidBodyA, b = j.rigidBodyB;
+            if (a < 0 || b < 0 || a >= bodyTotal || b >= bodyTotal || a == b) continue;
+            if (model.rigidBodies[a].physicsMode == 0 || model.rigidBodies[b].physicsMode == 0) continue;
+            if (complexMechanism[a] == complexMechanism[b]) continue;
+            complexMechanism[a] = complexMechanism[b] = true;
+            changed = true;
+        }
+        if (!changed) break;
+    }
+    int complexCount = 0;
+    for (bool v : complexMechanism) if (v) ++complexCount;
+    LOG_INFO("Arc compatibility: %d bodies in auxiliary dynamic mechanisms", complexCount);
+    int invalidJointCount = 0, invalidBoneCount = 0, unboundDynamicCount = 0;
     int breastBodies = 0, hairBodies = 0, clothingBodies = 0;
     for (const PmxJoint& pj : model.joints) {
         if (pj.rigidBodyA < 0 || pj.rigidBodyA >= bodyTotal ||
@@ -2004,3 +2025,15 @@ replace("src/app/UiStudio.cpp",
 replace("src/app/UiStudioPose.cpp",
         "    std::vector<int> slots[4];\n    for (size_t i = 0; i < pmx.morphs.size(); ++i) {",
         "    const bool clothingOnly = d.inspectorTab == 3;\n    static bool showAllClothing = false;\n    if (clothingOnly) ImGui::Checkbox(\"Show all morphs\", &showAllClothing);\n    std::vector<int> slots[4];\n    for (size_t i = 0; i < pmx.morphs.size(); ++i) {\n        if (clothingOnly && !showAllClothing) {\n            std::string name = pmx.morphs[i].name + \" \" + pmx.morphs[i].nameEn;\n            for (char& ch : name) if (ch >= 'A' && ch <= 'Z') ch += 'a' - 'A';\n            bool match = false;\n            for (const char* token : {\"cloth\", \"outfit\", \"costume\", \"dress\", \"skirt\", \"shirt\", \"jacket\", \"coat\", \"pants\", \"trousers\", \"shoe\", \"boot\", \"sock\", \"glove\", \"hat\", \"ribbon\", \"accessory\", \"衣装\", \"服\", \"スカート\", \"靴\", \"帽子\", \"衣服\", \"裙\", \"鞋\", \"одеж\", \"костюм\", \"юбк\", \"обув\", \"плать\", \"куртк\", \"перчат\"}) {\n                if (name.find(token) != std::string::npos) { match = true; break; }\n            }\n            if (!match) continue;\n        }")
+
+
+# V17.9: preserve auxiliary dynamic mechanisms and improve convergence locally.
+replace("src/anim/Physics.cpp",
+        "        info.m_additionalDamping = true;",
+        "        info.m_additionalDamping = !complexMechanism[s.bodies.size()];")
+replace("src/anim/Physics.cpp",
+        "        s.world.addConstraint(c.get());",
+        """        if (complexMechanism[pj.rigidBodyA] || complexMechanism[pj.rigidBodyB]) {
+            c->setOverrideNumSolverIterations(80);
+        }
+        s.world.addConstraint(c.get());""")
