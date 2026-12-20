@@ -57,6 +57,21 @@ jobs:
           if (-not $panel.Contains('Physics preset')) { throw 'Physics presets missing' }
           if (-not $ribbon.Contains('##rbarcenhanced')) { throw 'Render ribbon entry missing' }
           Write-Host 'Contract checks passed; shader compilation is validated by the application shader loader at runtime.'
+      - name: Validate V17.5 adaptive physics contracts
+        shell: pwsh
+        run: |
+          $arc = Get-Content upstream/src/anim/ArcPhysics.h -Raw
+          $physics = Get-Content upstream/src/anim/Physics.cpp -Raw
+          $model = Get-Content upstream/src/anim/ModelInstance.cpp -Raw
+          $panel = Get-Content upstream/src/app/UiStudio.cpp -Raw
+          if (-not $arc.Contains('struct ArcPhysicsOptions')) { throw 'ArcPhysicsOptions missing' }
+          if (-not $arc.Contains('ArcClassify')) { throw 'secondary-motion classifier missing' }
+          if (-not $physics.Contains('SetArcOptions')) { throw 'adaptive Bullet tuning missing' }
+          if (-not $physics.Contains('maxLinearVelocity')) { throw 'velocity guard missing' }
+          if (-not $model.Contains('ApplyArcSecondaryMotion')) { throw 'fallback secondary motion missing' }
+          if (-not $panel.Contains('Auto secondary-motion recovery')) { throw 'adaptive physics UI missing' }
+          if (-not $panel.Contains('Restore original physics')) { throw 'restore-original control missing' }
+          Write-Host 'V17.5 adaptive physics contract checks passed.'
       - name: Configure
         run: cmake -S upstream -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
       - name: Build Windows executable
