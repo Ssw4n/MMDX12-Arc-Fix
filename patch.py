@@ -1546,6 +1546,7 @@ struct ModelInstance::ArcSecondaryRuntime {
     };
     std::vector<Node> nodes;
     std::vector<bool> physicsDriven;
+    float modelScale = 1.0f;
 };
 
 ModelInstance::ModelInstance""")
@@ -1589,8 +1590,30 @@ replace("src/anim/ModelInstance.cpp",
                 arcSecondary_->physicsDriven[(size_t)rb.boneIndex] = true;
         }
 
+        // V17.6.2: require actual skin influence and a valid parent for fallback nodes.
+        std::vector<bool> weighted(model_->bones.size(), false);
+        float minY = 1e20f, maxY = -1e20f;
+        for (const auto& vertex : model_->vertices) {
+            if (std::isfinite(vertex.position.y)) {
+                minY = std::min(minY, vertex.position.y);
+                maxY = std::max(maxY, vertex.position.y);
+            }
+            for (int k = 0; k < 4; ++k) {
+                const int index = vertex.boneIndex[k];
+                if (index >= 0 && index < (int)weighted.size() &&
+                    std::isfinite(vertex.boneWeight[k]) && vertex.boneWeight[k] > 0.001f)
+                    weighted[(size_t)index] = true;
+            }
+        }
+        if (maxY > minY)
+            arcSecondary_->modelScale = std::clamp((maxY - minY) / 16.0f, 0.1f, 10.0f);
         int breast = 0, hair = 0, clothing = 0;
         for (size_t i = 0; i < classByBone.size(); ++i) {
+            const auto& bone = model_->bones[i];
+            if (!weighted[i] || bone.parentIndex < 0 ||
+                bone.parentIndex >= (int)classByBone.size() || bone.parentIndex == (int)i ||
+                (bone.flags & (PmxBone_IK | PmxBone_FixedAxis | PmxBone_AppendRotate | PmxBone_AppendTranslate)))
+                continue;
             const ArcBodyClass cls = classByBone[i];
             if (cls == ArcBodyClass::Generic || arcSecondary_->physicsDriven[i]) continue;
             ArcSecondaryRuntime::Node n;
@@ -1635,7 +1658,9 @@ replace("src/anim/ModelInstance.cpp",
     }
 
     // V17.6: preserve elapsed time and bound the integration step to 240 Hz.
-    const auto spring = [dt](float& x, float& v, float target, float stiffness, float damping) {
+    const auto spring = [dt, this](float& x, float& v, float target, float stiffness, float damping) {
+        const float scale = arcPhysicsOptions_.dampingScale;
+        damping *= std::isfinite(scale) ? std::clamp(scale, 0.5f, 1.5f) : 1.0f;
         if (!std::isfinite(x) || !std::isfinite(v)) x = v = 0.0f;
         if (!std::isfinite(target)) target = 0.0f;
         const int steps = std::max(1, (int)std::ceil(dt * 240.0f));
@@ -1645,6 +1670,7 @@ replace("src/anim/ModelInstance.cpp",
             v *= std::exp(-damping * h);
             x += v * h;
         }
+        if (std::fabs(target) < 1e-5f && std::fabs(x) < 1e-5f && std::fabs(v) < 1e-4f) x = v = 0.0f;
     };
     const auto posOf = [](const XMFLOAT4X4& m) { return XMFLOAT3{m._41, m._42, m._43}; };
     const auto forwardOf = [](const XMFLOAT4X4& m) {
@@ -1681,9 +1707,13 @@ replace("src/anim/ModelInstance.cpp",
         XMFLOAT3 accel{(velocity.x - n.lastParentVelocity.x) / dt,
                        (velocity.y - n.lastParentVelocity.y) / dt,
                        (velocity.z - n.lastParentVelocity.z) / dt};
-        accel.x = std::clamp(accel.x, -600.0f, 600.0f);
-        accel.y = std::clamp(accel.y, -600.0f, 600.0f);
-        accel.z = std::clamp(accel.z, -600.0f, 600.0f);
+        const float invScale = 1.0f / arcSecondary_->modelScale;
+        const auto safeAccel = [invScale](float a) {
+            return std::isfinite(a) ? std::clamp(a * invScale, -600.0f, 600.0f) : 0.0f;
+        };
+        accel.x = safeAccel(accel.x);
+        accel.y = safeAccel(accel.y);
+        accel.z = safeAccel(accel.z);
         const XMFLOAT3 forwardRate{(forward.x - n.lastParentForward.x) / dt,
                                    (forward.y - n.lastParentForward.y) / dt,
                                    (forward.z - n.lastParentForward.z) / dt};
@@ -1714,8 +1744,8 @@ replace("src/anim/ModelInstance.cpp",
                 XMMatrixRotationRollPitchYaw(std::clamp(-n.b * 0.35f, -0.07f, 0.07f), 0.0f, 0.0f),
                 XMLoadFloat4x4(&local)));
             adjusted._41 = tx;
-            adjusted._42 = ty + n.a;
-            adjusted._43 = tz + n.b;
+            adjusted._42 = ty + n.a * arcSecondary_->modelScale;
+            adjusted._43 = tz + n.b * arcSecondary_->modelScale;
             local = adjusted;
         } else {
             const float limit = (n.kind == ArcBodyClass::Hair ? 0.30f : 0.38f) * strength;
