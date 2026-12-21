@@ -42,6 +42,34 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           .\arc_v15_rt_guard_test.exe
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Test V18 universal material classification
+        shell: pwsh
+        run: |
+          cl /nologo /std:c++17 /EHsc /utf-8 /O2 /Iupstream/src upstream/tools/arc_v18_material_test.cpp /Fe:arc_v18_material_test.exe
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          .\arc_v18_material_test.exe
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Validate V18 shader compilation
+        shell: pwsh
+        run: |
+          $dxc = Get-Command dxc.exe -ErrorAction SilentlyContinue
+          if ($dxc) { $compiler = $dxc.Source }
+          else {
+            $candidate = Get-ChildItem "C:\Program Files (x86)\Windows Kits\10\bin" -Filter dxc.exe -File -Recurse -ErrorAction SilentlyContinue | Where-Object { $_.Directory.Name -eq 'x64' } | Sort-Object FullName -Descending | Select-Object -First 1
+            if ($candidate) { $compiler = $candidate.FullName }
+          }
+          if (-not $compiler) { throw 'DXC is required to validate patched V18 HLSL' }
+          function Test-Shader([string]$file, [string]$entry, [string]$target, [string[]]$defines = @()) {
+            & $compiler -HV 2018 -O1 -T $target -E $entry -I upstream/shaders @defines -Fo "$env:TEMP\arc-v18-$entry-$target.dxil" "upstream/shaders/$file"
+            if ($LASTEXITCODE -ne 0) { throw "DXC rejected $file $entry $target" }
+          }
+          Test-Shader 'mmd.hlsl' 'PSMain' 'ps_6_0'
+          Test-Shader 'mmd.hlsl' 'PSMain' 'ps_6_5' @('-D','RT_SHADOWS=1','-D','ARC_RT_SIMPLE_SHADOW=1','-D','ARC_RT_SKY_GLASS=1')
+          Test-Shader 'mmd.hlsl' 'PSGuides' 'ps_6_0'
+          Test-Shader 'ssao.hlsl' 'PSAo' 'ps_6_0'
+          Test-Shader 'pathtrace.hlsl' 'CSPathTrace' 'cs_6_5'
+          Test-Shader 'offline_gi.hlsl' 'CSRender' 'cs_6_5'
+          Test-Shader 'offline_gi.hlsl' 'CSPrepassLevel' 'cs_6_5'
       - name: Install Ninja
         run: python -m pip install ninja
       - name: Validate V17.4 compatibility contracts
@@ -59,7 +87,7 @@ jobs:
           if (-not $panel.Contains('ImGui::CollapsingHeader("Advanced physics")')) { throw 'Advanced physics controls missing' }
           if (-not $panel.Contains('settings_.arcPhysicsPreset = quality == 2 ? 3 : quality == 1 ? 2 : 0;')) { throw 'Physics quality mapping missing' }
           if (-not $ribbon.Contains('##rbarcenhanced')) { throw 'Render ribbon entry missing' }
-          Write-Host 'Contract checks passed; shader compilation is validated by the application shader loader at runtime.'
+          Write-Host 'Contract checks passed.'
       - name: Configure
         run: cmake -S upstream -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
       - name: Build Windows executable
@@ -73,6 +101,10 @@ jobs:
           Copy-Item upstream/shaders/mmd.hlsl out/shaders/mmd.hlsl
           Copy-Item upstream/shaders/post.hlsl out/shaders/post.hlsl
           Copy-Item upstream/shaders/ssao.hlsl out/shaders/ssao.hlsl
+          Copy-Item upstream/shaders/common.hlsli out/shaders/common.hlsli
+          Copy-Item upstream/shaders/rt_common.hlsli out/shaders/rt_common.hlsli
+          Copy-Item upstream/shaders/pathtrace.hlsl out/shaders/pathtrace.hlsl
+          Copy-Item upstream/shaders/offline_gi.hlsl out/shaders/offline_gi.hlsl
           Copy-Item upstream/LICENSE out/LICENSE.txt
           Copy-Item PATCH-NOTES.txt out/PATCH-NOTES.txt
           (Get-FileHash out/MMDX12.exe -Algorithm SHA256).Hash | Set-Content out/SHA256.txt

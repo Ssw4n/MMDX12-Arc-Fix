@@ -105,3 +105,20 @@ V16.3 rollback:
 - Retained V15 compatible/experimental Intel RT and the V16.2 safe-start fix:
   original RT setting is persisted as disabled before risky DXR initialization.
 - Existing V7-V15 features remain; Windows build and hardware runtime need validation.
+
+
+V18.3 — Universal Material Rendering (experimental)
+Replaces V18.2's common recolouring with material-aware legacy PMX shading.
+Arc Enhanced > Material shading: Original / Enhanced / Cinematic. Original
+keeps upstream shading; Enhanced and Cinematic classify material names at
+model load (skin, hair, cloth, metal, glass, eyes, preserved effects). Automatic
+roughness/F0, bounded GGX and Fresnel, skin wrap scattering, filtered cinematic
+microdetail, dual-lobe hair, cloth sheen and short screen-space contact shadows.
+Raster, RT and PT/offline use the shared profile; authored PBR, packs, alpha,
+mirrors and emitters are preserved. Existing AO, fog and volumetric controls
+remain independent. Legacy PMX glass still uses authored alpha, not inferred
+physical transmission. Microdetail and geometric AA are raster/RT only.
+Install every file under out/shaders along with MMDX12.exe OVER an intact 3.5.0
+copy. Do not mix shader versions. Use Original if a model looks incorrect.
+GPU appearance and performance require hardware testing; CI compiles HLSL
+and the Windows executable but does not render a scene.

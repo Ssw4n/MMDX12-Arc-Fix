@@ -2068,17 +2068,6 @@ replace("src/anim/ModelInstance.cpp",
     for (size_t i = afterPhysicsBegin_; i < order_.size(); ++i) EvaluateAppendAndIk(order_[i]);
     arcTraceBones("after-post");""")
 
-# V18.0a: bounded material shading refinements (existing PBR materials only).
-replace("shaders/mmd.hlsl",
-        "        float curve = PbrCustomA(m, uv);\n        float3 trans = PbrCustomB(m, uv);\n        float ss = pow(1.0 - saturate(ndl), 2.0) * pow(1.0 - saturate(-ndl), 3.0 / (curve + 0.001)) *\n                   saturate(curve - 0.04);",
-        "        float curve = saturate(PbrCustomA(m, uv));\n        float3 trans = max(PbrCustomB(m, uv), 0.0);\n        // Bounded wrap-scattering approximation, preserving the material tint and shadow gate.\n        float wrap = lerp(0.08, 0.42, curve);\n        float wrapped = saturate((ndl + wrap) / (1.0 + wrap));\n        float ss = max(wrapped - saturate(ndl), 0.0) * saturate(curve - 0.04);\n        ss *= lerp(0.65, 1.0, saturate(dot(n0, L) + 0.5));")
-replace("shaders/mmd.hlsl",
-        "            float aniso = PbrCustomA(m, uv);\n            float3 cb = PbrCustomB(m, uv);\n            float shift = cb.r;",
-        "            float aniso = clamp(PbrCustomA(m, uv), -0.95, 0.95);\n            float3 cb = PbrCustomB(m, uv);\n            float shift = cb.r;")
-replace("shaders/mmd.hlsl",
-        "            float3 fuzz = PbrCustomB(m, uv);",
-        "            float3 fuzz = saturate(PbrCustomB(m, uv));")
-
 # V18.1: opt-in legacy PMX material shading, reversible via Arc Enhanced.
 replace("src/app/Settings.h",
         "    bool arcEnhancedSsao = true;",
@@ -2102,16 +2091,95 @@ replace("src/render/Renderer.cpp",
         "(settings_.ssr && EffectivePath() == RenderPath::RayTraced) ? 1.0f : 0.0f, 0.0f, 0.0f};",
         "(settings_.ssr && EffectivePath() == RenderPath::RayTraced) ? 1.0f : 0.0f, float(settings_.arcMaterialMode), 0.0f};")
 
-# V18.2: replace weak additive legacy shading with shared directional relighting.
-replace("shaders/mmd.hlsl",
-        "PSOut MmdShade(VSOut i, bool front, float3 n, float3 L, float3 V, float4 tex, float alpha) {",
-        "// Arc V18.2: shared directional relighting, preserving alpha and material texture.\nfloat3 ArcRelight(float3 color, float3 albedo, float3 n, float3 L, float3 V, float shadow, float alpha, float roughness) {\n    if (gAutoLumParams.z < 0.5 || gShading > 0.5 || (gFlags & (MAT_STAGE | MAT_SCREEN | MAT_MIRROR | MAT_AUTO_LUMINOUS))) return color;\n    float strength = gAutoLumParams.z > 1.5 ? 0.85 : 0.48;\n    float nl = dot(n,L);\n    float nv = saturate(dot(n,V));\n    float diffuse = 0.20 + 0.80 * smoothstep(-0.45,0.85,nl);\n    float3 sun = SrgbToLinear(saturate(gLightColor)) * gSunIntensity;\n    float3 key = albedo * sun * diffuse * lerp(0.35,1.0,saturate(shadow));\n    float3 fill = albedo * max(Hemisphere(n),0.0) * gHemiStrength * 0.35;\n    float3 hv = L + V;\n    float3 h = hv * rsqrt(max(dot(hv,hv),1e-6));\n    float exponent = lerp(96.0,8.0,saturate(roughness));\n    float spec = pow(saturate(dot(n,h)),exponent) * saturate(nl) * saturate(shadow);\n    float fresnel = 0.04 + 0.12 * pow(1.0-nv,5.0);\n    float3 relit = key + fill + sun * spec * fresnel;\n    return lerp(color,relit,strength * smoothstep(0.01,0.45,alpha));\n}\n\nPSOut MmdShade(VSOut i, bool front, float3 n, float3 L, float3 V, float4 tex, float alpha) {")
-replace("shaders/mmd.hlsl",
-        "    color += AutoLumEmission(gFlags, gDiffuse, gSpecularPower, SrgbToLinear(saturate(tex.rgb)));\n    return PackOutput(color, alpha, n, alpha > 0.9 ? reflectivity : 0.0, i.curClip, i.prevClip);",
-        "    color = ArcRelight(color, albedoLin, n, L, V, sh, alpha, clamp(sqrt(2.0/(max(gSpecularPower,0.0)+2.0)),0.25,0.95));\n    color += AutoLumEmission(gFlags, gDiffuse, gSpecularPower, SrgbToLinear(saturate(tex.rgb)));\n    return PackOutput(color, alpha, n, alpha > 0.9 ? reflectivity : 0.0, i.curClip, i.prevClip);")
-replace("shaders/mmd.hlsl",
-        "        c9 += saturate(PbrEmissive(m, uv));",
-        "        c9 = ArcRelight(c9, SrgbToLinear(saturate(celAlbedo)), n, L, V, sh, alpha, 0.75);\n        c9 += saturate(PbrEmissive(m, uv));")
-replace("shaders/mmd.hlsl",
-        "    const float tag = envSpecOn ? kReflTagPbrBase - pbrReflW : reflectivity;",
-        "    // Preserve authored metallic and emissive PBR surfaces.\n    if (metal < 0.1 && max(max(PbrEmissive(m,uv).r,PbrEmissive(m,uv).g),PbrEmissive(m,uv).b) < 0.01)\n        color = ArcRelight(color, SrgbToLinear(saturate(diffAlbedo)), n, L, V, sh, alpha, 0.65);\n    const float tag = envSpecOn ? kReflTagPbrBase - pbrReflW : reflectivity;")
+
+# V18.3 Universal Material Rendering: preserve authored toon and PBR paths.
+
+(root / 'src/render/ArcMaterialClass.h').parent.mkdir(parents=True, exist_ok=True)
+(root / 'src/render/ArcMaterialClass.h').write_text('#pragma once\n#include <cstdint>\n#include <string>\n#include <initializer_list>\nnamespace mmdx {\nenum class ArcMaterialClass : uint32_t { Generic, Skin, Hair, Cloth, Metal, Glass, Eye, Preserve };\n// No overlap with 0..13 material flags, 16..20 RT flags, or 24..31 model ID.\nconstexpr uint32_t ArcMaterialClassShift = 21;\nconstexpr uint32_t ArcMaterialClassMask = 7u << ArcMaterialClassShift;\ninline ArcMaterialClass ArcClassifyMaterial(const std::string& jp, const std::string& en) {\n    std::string name = jp + " " + en;\n    for (char& c : name) if (c >= \'A\' && c <= \'Z\') c = char(c - \'A\' + \'a\');\n    auto has = [&](std::initializer_list<const char*> names) {\n        for (auto s : names) if (name.find(s) != std::string::npos) return true;\n        return false;\n    };\n    if (has({"eyelash","eyebrow","lash","brow","lineart","outline","shadow","highlight","glow","emissive","decal","眉","まつげ","睫毛","眉毛","影","発光","ресниц","бров","контур"})) return ArcMaterialClass::Preserve;\n    if (has({"iris","pupil","sclera","cornea","eye","瞳","眼球","白目","虹彩","眼睛","глаз","зрач"})) return ArcMaterialClass::Eye;\n    if (has({"glass","lens","crystal","gem","ガラス","玻璃","水晶","стекл","линз","кристалл"})) return ArcMaterialClass::Glass;\n    if (has({"metal","steel","silver","gold","chrome","brass","armor","armour","buckle","chain","金属","鋼","銀","金属","盔甲","鎧","металл","сталь","золото","серебро","броня"})) return ArcMaterialClass::Metal;\n    if (has({"hair","bangs","fringe","ponytail","髪","前髪","毛髪","头发","頭髮","刘海","волос","чёл","челк"})) return ArcMaterialClass::Hair;\n    if (has({"cloth","fabric","dress","skirt","shirt","coat","jacket","pants","glove","stocking","sock","shoe","boot","ribbon","uniform","sleeve","silk","cotton","leather","denim","服","衣装","衣服","布","スカート","シャツ","靴","手袋","裙","袜","襪","皮革","одеж","ткан","плать","юбк","рубаш","куртк","кожан","ботин","перчат"})) return ArcMaterialClass::Cloth;\n    if (has({"skin","face","body","head","neck","hands","arms","legs","ears","肌","素肌","顔","体","皮膚","皮肤","脸","臉","身体","кожа","лицо","тело","рука","нога"})) return ArcMaterialClass::Skin;\n    return ArcMaterialClass::Generic;\n}\ninline uint32_t ArcMaterialBits(ArcMaterialClass c) { return uint32_t(c) << ArcMaterialClassShift; }\n}\n', encoding='utf-8')
+
+replace('src/render/GpuModel.cpp',
+        '#include "render/ShaderInterop.h"',
+        '#include "render/ShaderInterop.h"\n#include "render/ArcMaterialClass.h"')
+
+replace('src/render/GpuModel.cpp',
+        '        c.edgeColor = m.edgeColor;',
+        '        c.edgeColor = m.edgeColor;\n        // Classify once at model load, without texture-name or skin-colour assumptions.\n        if (role != ModelRole::Stage) c.flags |= ArcMaterialBits(ArcClassifyMaterial(m.name, m.nameEn));')
+
+replace('src/render/ShaderInterop.h',
+        'zw unused',
+        'z = Arc material mode, w unused')
+
+replace('shaders/common.hlsli',
+        'zw unused',
+        'z = Arc material mode, w unused')
+
+replace('shaders/common.hlsli',
+        '    return base * strength * kAutoLumGain;\n}',
+        '    return base * strength * kAutoLumGain;\n}\n\n// Arc V18.3 shares the same legacy-PMX material parameters in raster, RT and GI.\n// The source texture/alpha, effect flags and authored PBR records stay authoritative.\nstruct ArcMaterial {\n    uint kind;\n    float weight;\n    float rough;\n    float metal;\n    float3 f0;\n};\nArcMaterial ArcMaterialOf(uint flags, float3 spec, float power, float3 albedo, float alpha) {\n    ArcMaterial m;\n    m.kind = (flags >> 21u) & 7u;\n    m.weight = gAutoLumParams.z > 1.5 ? 0.9 : (gAutoLumParams.z > 0.5 ? 0.55 : 0.0);\n    // Stage, emissive, additive, no-depth-write, screen, mirror, preserved decals.\n    if ((flags & (32u | 512u | 1024u | 2048u | 4096u | 8192u)) != 0u || m.kind == 7u)\n        m.weight = 0.0;\n    m.weight *= smoothstep(0.03, 0.65, alpha);\n    // Convert Blinn shininess to a bounded perceptual roughness; blend with category priors.\n    float inferred = clamp(pow(2.0 / (max(power, 0.0) + 2.0), 0.25), 0.24, 0.95);\n    float3 specLin = SrgbToLinear(saturate(spec));\n    float specLum = dot(specLin, float3(0.2126,0.7152,0.0722));\n    m.rough = inferred;\n    m.metal = 0.0;\n    m.f0 = lerp(float3(0.028,0.028,0.028), float3(0.085,0.085,0.085), specLum);\n    if (m.kind == 1u) { m.rough = max(0.53, inferred); m.f0 = 0.032; }\n    else if (m.kind == 2u) { m.rough = clamp(inferred, 0.38, 0.66); m.f0 = 0.055; }\n    else if (m.kind == 3u) { m.rough = max(0.74, inferred); m.f0 = 0.025; }\n    else if (m.kind == 4u) {\n        m.rough = clamp(inferred, 0.28, 0.62);\n        m.metal = lerp(0.48, 0.82, specLum);\n        m.f0 = lerp(float3(0.04,0.04,0.04), max(float3(0.035,0.035,0.035), saturate(albedo)), m.metal);\n    } else if (m.kind == 5u || m.kind == 6u) {\n        m.rough = clamp(inferred, 0.23, 0.40); m.f0 = 0.045;\n    }\n    return m;\n}\nfloat3 ArcSafeNormalize(float3 x) { return x * rsqrt(max(dot(x,x),1e-10)); }\nfloat3 ArcFallbackTangent(float3 n) {\n    float3 axis = abs(n.y) < 0.95 ? float3(0,1,0) : float3(1,0,0);\n    return ArcSafeNormalize(axis - n * dot(axis,n));\n}\nfloat3 ArcFresnel(float3 f0, float vh) {\n    float u = 1.0 - saturate(vh);\n    return f0 + (1.0 - f0) * (u*u*u*u*u);\n}\nfloat ArcReflectivity(ArcMaterial m, float original) {\n    float f = dot(m.f0, float3(0.2126,0.7152,0.0722));\n    return lerp(original, saturate(f * (1.0 - 0.75*m.rough)), m.weight);\n}\n// Geometric specular AA: callers with ray hits use the same material roughness without derivatives.\nfloat ArcFilteredRoughness(float rough, float variance) {\n    return sqrt(saturate(rough * rough + min(max(variance,0.0),0.18)));\n}\nfloat ArcHairLobe(float3 t, float3 n, float3 h, float shift, float exponent) {\n    float3 strand = ArcSafeNormalize(t + n * shift);\n    float th = dot(strand,h);\n    return pow(saturate(1.0-th*th), exponent * 0.5);\n}\n// Added direct response, not a second exposure/whole-model recolouring pass. The original toon\n// diffuse, fill, shadows and effects remain; the legacy Blinn lobe is cross-faded separately.\nfloat3 ArcMaterialDirect(ArcMaterial m, float3 albedo, float3 n, float3 l, float3 v,\n                         float3 tangent, float3 visibility, float flat) {\n    if (m.weight <= 0.0) return 0.0;\n    float nl = dot(n,l);\n    float nv = max(saturate(dot(n,v)),0.02);\n    float3 h = ArcSafeNormalize(l+v);\n    float nh = saturate(dot(n,h));\n    float3 F = ArcFresnel(m.f0,dot(v,h));\n    float a = max(m.rough*m.rough,0.045), a2 = a*a;\n    float d = a2 / max(0.0001, 3.14159265 * pow(1.0 + nh*nh*(a2-1.0),2.0));\n    float k = a*0.5;\n    float gl = saturate(nl) / max(saturate(nl)*(1.0-k)+k,0.001);\n    float gv = nv / max(nv*(1.0-k)+k,0.001);\n    float3 spec = F * d * gl * gv / max(4.0*nv,0.08);\n    // Smooth hair fibres: two shifted longitudinal lobes, one white and one pigment tinted.\n    if (m.kind == 2u) {\n        float e = lerp(55.0,12.0,m.rough);\n        float aLobe = ArcHairLobe(tangent,n,h,0.10,e);\n        float bLobe = ArcHairLobe(tangent,n,h,-0.23,e*0.55);\n        spec = (0.18*aLobe + 0.24*bLobe*lerp(float3(0.25,0.25,0.25),albedo,0.72)) *\n               saturate(nl) * (0.4+0.6*nv) * (0.5+0.5*saturate(dot(n,h)));\n    }\n    float3 scatter = 0.0;\n    // Soft wrap/SSS at the light terminator, attenuated by real visibility. No white ambient lift.\n    if (m.kind == 1u) {\n        float wrap = max(saturate((nl+0.43)/1.43)-saturate(nl),0.0);\n        float back = saturate(-nl)*pow(saturate(dot(-l,v)),3.0)*0.07;\n        scatter = albedo * float3(1.0,0.42,0.25) * (wrap*0.40+back) * (1.0-0.65*flat);\n        spec *= 0.58;\n    } else if (m.kind == 3u) {\n        float sheen = pow(1.0-nh*nh,1.7)*pow(1.0-saturate(dot(v,h)),2.0);\n        scatter = lerp(albedo,float3(0.45,0.45,0.45),0.28)*sheen*saturate(nl)*0.22;\n        spec *= 0.35;\n    } else if (m.kind == 0u) {\n        scatter = albedo * saturate(nl) * 0.12 * (1.0-0.7*flat);\n    }\n    // Reserve diffuse energy for the added specular response, avoid singular grazing highlights.\n    scatter *= (1.0-m.metal)*(1.0-F);\n    float3 key = SrgbToLinear(saturate(gLightColor)) * max(gSunIntensity,0.0);\n    return (min(max(spec,0.0),1.25) + scatter) * saturate(visibility) * key * m.weight;\n}\n')
+
+replace('shaders/mmd.hlsl',
+        '    if (gSpecularPower > 0.0) {\n        float3 h = normalize(L + V);\n        c += pow(saturate(dot(h, n)), gSpecularPower) * gSpecular * gLightColor * sh;\n    }\n\n    float3 albedoLin = SrgbToLinear(saturate(albedo));\n    float3 color = SrgbToLinear(saturate(c)) * gSunIntensity;',
+        '    ArcMaterial arc = ArcMaterialOf(gFlags, gSpecular, gSpecularPower, SrgbToLinear(saturate(albedo)), alpha);\n    if (gSpecularPower > 0.0) {\n        float3 h = normalize(L + V);\n        c += pow(saturate(dot(h, n)), gSpecularPower) * gSpecular * gLightColor * sh * (1.0-arc.weight);\n    }\n\n    float3 albedoLin = SrgbToLinear(saturate(albedo));\n    float3 color = SrgbToLinear(saturate(c)) * gSunIntensity;\n    // Uniform mode guard avoids extra work in Original; derivatives are not alpha-conditional.\n    if (gAutoLumParams.z > 0.5) {\n    float3 nx = ddx(n), ny = ddy(n);\n    arc.rough = ArcFilteredRoughness(arc.rough, dot(nx,nx)+dot(ny,ny));\n    float3 t, b;\n    PbrTangentFrame(n, i.worldPos, i.uv, t, b);\n    t = dot(b,b) > 1e-6 ? ArcSafeNormalize(b) : ArcFallbackTangent(n);\n    float3 microN = n;\n    // A restrained UV-locked micro-normal only in Cinematic, filtered at pixel footprint.\n    float2 phase = i.uv * 512.0;\n    float footprint = max(length(ddx(phase)),length(ddy(phase)));\n    float grainFilter = 1.0-smoothstep(0.15,0.65,footprint);\n    if (arc.kind == 1u && gAutoLumParams.z > 1.5 && arc.weight > 0.0) {\n        float2 grain = sin(phase * 6.2831853) * cos(phase.yx * 4.712389);\n        float3 across = ArcSafeNormalize(cross(n,t));\n        microN = ArcSafeNormalize(n + (grain.x*t + grain.y*across)*0.025*grainFilter);\n    }\n    color += ArcMaterialDirect(arc, albedoLin, microN, L, V, t, sh, flat);\n    if (arc.weight > 0.0) {\n        float3 f0 = arc.f0 * arc.weight;\n        color += min(PunctualSpecularGGX(i.worldPos,n,V,arc.rough*arc.rough,f0),1.5);\n        color += min(ScreenLightsSpecularGGX(i.worldPos,n,V,arc.rough*arc.rough,f0),1.5);\n    }\n    }')
+
+replace('shaders/mmd.hlsl',
+        '    float reflectivity = gReflectivity;\n    if (gFlags & MAT_STAGE)',
+        '    float reflectivity = ArcReflectivity(arc, gReflectivity);\n    if (gFlags & MAT_STAGE)')
+
+replace('shaders/mmd.hlsl',
+        '    float ao = PbrSlotAo(m.slots[PBR_SLOT_OCCLUSION], uv);',
+        '    float ao = PbrSlotAo(m.slots[PBR_SLOT_OCCLUSION], uv);\n    float3 arcDx = ddx(n), arcDy = ddy(n);\n    if (gAutoLumParams.z > 0.5 && !celLike) {\n        float aa = ArcFilteredRoughness(sqrt(rough), dot(arcDx,arcDx)+dot(arcDy,arcDy));\n        rough = max(rough,aa*aa);\n    }')
+
+replace('shaders/mmd.hlsl',
+        '    GuideOut o;\n    // alpha = coverage',
+        '    if (gPbrActive == 0u && gShading < 0.5) {\n        ArcMaterial arc = ArcMaterialOf(gFlags,gSpecular,gSpecularPower,albedo,alpha);\n        if (arc.weight > 0.0) {\n            rough = lerp(rough,arc.rough,arc.weight);\n            spec = lerp(spec,arc.f0,arc.weight);\n        }\n    }\n    GuideOut o;\n    // alpha = coverage')
+
+replace('shaders/pathtrace.hlsl',
+        '    if (g.specularPower > 0.0)\n        c += pow(saturate(dot(normalize(L + V), n)), g.specularPower) * g.specular * gLightColor * sh;\n    float3 color = SrgbToLinear(saturate(c)) * gSunIntensity;',
+        '    float3 arcAlbedo = SrgbToLinear(saturate(MaterialAlbedo(g, tex.rgb)));\n    ArcMaterial arc = ArcMaterialOf(g.flags,g.specular,g.specularPower,arcAlbedo,g.diffuse.a*tex.a);\n    if (g.specularPower > 0.0)\n        c += pow(saturate(dot(normalize(L + V), n)), g.specularPower) * g.specular * gLightColor * sh * (1.0-arc.weight);\n    float3 color = SrgbToLinear(saturate(c)) * gSunIntensity;\n    color += ArcMaterialDirect(arc,arcAlbedo,n,L,V,strand,sh,flat);')
+
+replace('shaders/offline_gi.hlsl',
+        '    if (g.specularPower > 0.0)\n        c += pow(saturate(dot(normalize(L + V), n)), g.specularPower) * g.specular * gLightColor * sh;\n    float3 color = SrgbToLinear(saturate(c)) * gSunIntensity;',
+        '    float3 arcAlbedo = SrgbToLinear(saturate(MaterialAlbedo(g, s.tex.rgb)));\n    ArcMaterial arc = ArcMaterialOf(g.flags,g.specular,g.specularPower,arcAlbedo,g.diffuse.a*s.tex.a);\n    if (g.specularPower > 0.0)\n        c += pow(saturate(dot(normalize(L + V), n)), g.specularPower) * g.specular * gLightColor * sh * (1.0-arc.weight);\n    float3 color = SrgbToLinear(saturate(c)) * gSunIntensity;\n    float3 strand = ArcFallbackTangent(n);\n    if (arc.kind == 2u && arc.weight > 0.0) strand = ArcHitStrand(g,s.prim,n);\n    color += ArcMaterialDirect(arc,arcAlbedo,n,L,V,strand,sh,flat);')
+
+replace('shaders/pathtrace.hlsl',
+        '                if (canPbr) {   // PBR record: mapped normal, albedo, GGX, AO, emissive, reflectivity',
+        '                if (!canPbr && !isPtPackHit && !screenMat) {\n                    ArcMaterial arc = ArcMaterialOf(g.flags,g.specular,g.specularPower,albedo,g.diffuse.a*tex.a);\n                    rough = lerp(rough,arc.rough,arc.weight);\n                    refl = ArcReflectivity(arc,refl);\n                }\n                if (canPbr) {   // PBR record: mapped normal, albedo, GGX, AO, emissive, reflectivity')
+
+replace('shaders/offline_gi.hlsl',
+        '        if (canPbr) {   // PBR record: mapped normal, albedo, GGX, AO, emissive',
+        '        if (!canPbr && !packShaded && !(g.flags & MAT_SCREEN)) {\n            ArcMaterial arc = ArcMaterialOf(g.flags,g.specular,g.specularPower,s.albedo,g.diffuse.a*tex.a);\n            s.rough = lerp(s.rough,arc.rough,arc.weight);\n            s.refl = ArcReflectivity(arc,s.refl);\n        }\n        if (canPbr) {   // PBR record: mapped normal, albedo, GGX, AO, emissive')
+
+replace('src/app/UiStudio.cpp',
+        '        changed |= ImGui::Combo("Material shading", &settings_.arcMaterialMode, materialModes, 3);',
+        '        changed |= ImGui::Combo("Material shading", &settings_.arcMaterialMode, materialModes, 3);\n        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Original: authored shading. Enhanced: automatic PMX material response. Cinematic: stronger lobes and filtered skin microdetail. AO, volumetrics and fog remain independent.");')
+
+(root / 'tools/arc_v18_material_test.cpp').parent.mkdir(parents=True, exist_ok=True)
+(root / 'tools/arc_v18_material_test.cpp').write_text('#include "render/ArcMaterialClass.h"\n#include <cassert>\nint main() {\n    using namespace mmdx;\n    static_assert((ArcMaterialClassMask & 0xFF1F3FFFu) == 0, "flags overlap");\n    assert(ArcClassifyMaterial("肌","") == ArcMaterialClass::Skin);\n    assert(ArcClassifyMaterial("","Hair front") == ArcMaterialClass::Hair);\n    assert(ArcClassifyMaterial("衣服","") == ArcMaterialClass::Cloth);\n    assert(ArcClassifyMaterial("","Metal buckle") == ArcMaterialClass::Metal);\n    assert(ArcClassifyMaterial("","glass lens") == ArcMaterialClass::Glass);\n    assert(ArcClassifyMaterial("","eye iris") == ArcMaterialClass::Eye);\n    assert(ArcClassifyMaterial("","eyelash") == ArcMaterialClass::Preserve);\n    assert(ArcClassifyMaterial("","unknown") == ArcMaterialClass::Generic);\n    for (unsigned i=0;i<8;i++) assert((ArcMaterialBits(ArcMaterialClass(i))>>21)==i);\n}\n', encoding='utf-8')
+
+replace('shaders/rt_common.hlsli',
+        'static const uint kAddUvStride = 32;',
+        '// Arc V18.3: triangle UV-v strand direction, same basis as the raster hair pass.\nfloat3 ArcHitStrand(RtGeometry g, uint prim, float3 n) {\n    float3 p0,p1,p2; float2 uv0,uv1,uv2;\n    LoadTriPosUv(g,prim,p0,p1,p2,uv0,uv1,uv2);\n    float2 du = uv1-uv0, dv = uv2-uv0;\n    float det = du.x*dv.y-du.y*dv.x;\n    float3 strand = (p2-p0)*du.x-(p1-p0)*dv.x;\n    strand *= det < 0.0 ? -1.0 : 1.0;\n    strand -= n*dot(strand,n);\n    return abs(det) > 1e-8 && dot(strand,strand)>1e-10 ? ArcSafeNormalize(strand) : ArcFallbackTangent(n);\n}\n\nstatic const uint kAddUvStride = 32;')
+
+replace('shaders/pathtrace.hlsl',
+        'float3 ToonSun(RtGeometry g, float4 tex, float2 uv, float3 n, float3 V, float rawSh) {',
+        'float3 ToonSun(RtGeometry g, float4 tex, float2 uv, float3 n, float3 V, float rawSh, float3 strand) {')
+
+replace('shaders/pathtrace.hlsl',
+        '                            radiance += throughput * ToonSun(g, tex, sf.uv, n, -dir, sh);',
+        '                            float3 strand = ArcFallbackTangent(n);\n                            if (gAutoLumParams.z > 0.5 && ((g.flags >> 21u) & 7u)==2u)\n                                strand = ArcHitStrand(g,hit.prim,n);\n                            radiance += throughput * ToonSun(g, tex, sf.uv, n, -dir, sh, strand);')
+
+replace('shaders/offline_gi.hlsl',
+        '    if (!s.character) return 0.0;\n    float3 c = saturate(s.g.ambient + s.g.diffuse.rgb) * s.tex.rgb;',
+        '    if (!s.character) return 0.0;\n    // Enhanced profiles replace the old hue heuristic for recognized materials.\n    uint kind = (s.g.flags >> 21u) & 7u;\n    if (gAutoLumParams.z > 0.5 && kind != 0u) return kind == 1u ? 1.0 : 0.0;\n    float3 c = saturate(s.g.ambient + s.g.diffuse.rgb) * s.tex.rgb;')
+
+replace('shaders/ssao.hlsl',
+        'float PSAo(FsOut i) : SV_Target {',
+        '// Near-contact light visibility. This short depth trace complements the existing AO;\n// no new render target, no extra pass, no change to Original or hardware RTAO.\nfloat ArcContactVisibility(float3 p, float3 n, float radius) {\n    if (gAutoLumParams.z < 0.5 || gP0.y == 0.0 || radius <= 0.0) return 1.0;\n    float3 l = normalize(mul(-gLightDir,(float3x3)gView));\n    if (dot(n,l) <= 0.12) return 1.0;\n    float rayLength = clamp(radius*0.35,0.08,0.75);\n    float block = 0.0;\n    [unroll] for (int j=1; j<=4; ++j) {\n        float f = float(j)*0.25;\n        float3 target = p+n*0.025+l*(rayLength*f);\n        float2 uv = ViewToUv(target);\n        if (all(uv>0.0) && all(uv<1.0)) {\n            float depth = gDepthTex.SampleLevel(gPoint,uv,0);\n            if (depth < 1.0) {\n                float3 q = ViewPosFromDepth(uv,depth);\n                float dz = target.z-q.z;\n                if (dz > 0.025 && dz < rayLength*0.3 && length(q-p)<rayLength)\n                    block = max(block, (1.0-f*0.7)*smoothstep(0.025,0.09,dz));\n            }\n        }\n    }\n    return 1.0-block*(gAutoLumParams.z>1.5 ? 0.32 : 0.20);\n}\n\nfloat PSAo(FsOut i) : SV_Target {')
+
+replace('shaders/ssao.hlsl',
+        '        return saturate(pow(ao, 1.35));',
+        '        return saturate(pow(ao, 1.35))*ArcContactVisibility(P,N,radius);')
+
+replace('shaders/ssao.hlsl',
+        '    return saturate(pow(ao, 1.6));',
+        '    return saturate(pow(ao, 1.6))*ArcContactVisibility(P,N,radius);')
