@@ -2121,3 +2121,17 @@ replace("shaders/mmd.hlsl",
 replace("shaders/mmd.hlsl",
         "    const float tag = envSpecOn ? kReflTagPbrBase - pbrReflW : reflectivity;",
         "    if (gAutoLumParams.z > 0.5 && !(gFlags & (MAT_STAGE | MAT_AUTO_LUMINOUS))) {\n        float amount = (gAutoLumParams.z > 1.5 ? 1.0 : 0.65) * smoothstep(0.05, 0.85, alpha);\n        float shape = lerp(0.65, 1.06, smoothstep(-0.35, 0.75, ndl));\n        color *= lerp(1.0, shape, amount * (1.0 - 0.35 * flat));\n    }\n    const float tag = envSpecOn ? kReflTagPbrBase - pbrReflW : reflectivity;")
+
+# V18.1.2: temporary GPU routing diagnostic; persisted settings still clamp to 0..2.
+replace("shaders/mmd.hlsl",
+        "    if (gPbrActive != 0u && gShading < 0.5) {\n        GpuPbrMaterial pbr = PbrLoadMaterial(gPbrSrv, gPbrIndex);\n        if (gPbrDebug != 0u)",
+        "    if (gAutoLumParams.z > 2.5) return PackOutput(float3(1,0,1), alpha, n, 0.0, i.curClip, i.prevClip);\n    if (gPbrActive != 0u && gShading < 0.5) {\n        GpuPbrMaterial pbr = PbrLoadMaterial(gPbrSrv, gPbrIndex);\n        if (gPbrDebug != 0u)")
+replace("shaders/mmd.hlsl",
+        "    PackResult r = PackShade(s);",
+        "    PackResult r = PackShade(s);\n    if (gAutoLumParams.z > 2.5) return PackOutput(float3(0,1,1), s.alpha, s.N, 0.0, i.curClip, i.prevClip);")
+replace("src/app/UiStudio.cpp",
+        "const char* materialModes[] = {\"Original\", \"Enhanced\", \"Cinematic\"};",
+        "const char* materialModes[] = {\"Original\", \"Enhanced\", \"Cinematic\", \"Diagnostic (temporary)\"};")
+replace("src/app/UiStudio.cpp",
+        "&settings_.arcMaterialMode, materialModes, 3);",
+        "&settings_.arcMaterialMode, materialModes, 4);")
