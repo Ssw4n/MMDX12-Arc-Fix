@@ -2107,3 +2107,17 @@ replace("shaders/mmd.hlsl",
 replace("shaders/mmd.hlsl",
         "    color += albedoLin * ScreenLightsDiffuse(i.worldPos, n);\n\n    float reflectivity = gReflectivity;",
         "    color += albedoLin * ScreenLightsDiffuse(i.worldPos, n);\n    if (arcMaterial) {\n        const float strength = gAutoLumParams.z > 1.5 ? 1.0 : 0.55;\n        float pr = clamp(sqrt(2.0 / (max(gSpecularPower, 0.0) + 2.0)), 0.25, 0.95);\n        float variance = max(dot(ddx(n), ddx(n)), dot(ddy(n), ddy(n)));\n        float rough = clamp(pr * pr + min(variance, 0.25), 0.08, 1.0);\n        float3 f0 = lerp(float3(0.035,0.035,0.035), clamp(SrgbToLinear(saturate(gSpecular)), 0.02, 0.12), 0.5);\n        float3 sun = SrgbToLinear(saturate(gLightColor)) * gSunIntensity;\n        float nl = saturate(ndl);\n        float3 spec = PbrSpecularGGX(n, V, L, rough, f0) * sun * nl * saturate(sh);\n        float shape = lerp(0.82, 1.0, smoothstep(-0.25, 0.75, ndl));\n        color *= lerp(1.0, shape, strength);\n        color += min(max(spec, 0.0), 0.6) * strength;\n    }\n\n    float reflectivity = gReflectivity;")
+
+# V18.1.1: broaden material coverage and strengthen visible lighting response.
+replace("shaders/mmd.hlsl",
+        "    const bool arcMaterial = gAutoLumParams.z > 0.5 && alpha > 0.9 && !(gFlags & (MAT_STAGE | MAT_FLAT | MAT_TOON_MAP | MAT_SPHERE_ADD | MAT_AUTO_LUMINOUS));",
+        "    const bool arcMaterial = gAutoLumParams.z > 0.5 && !(gFlags & (MAT_STAGE | MAT_SPHERE_ADD | MAT_AUTO_LUMINOUS));")
+replace("shaders/mmd.hlsl",
+        "        const float strength = gAutoLumParams.z > 1.5 ? 1.0 : 0.55;",
+        "        const float strength = (gAutoLumParams.z > 1.5 ? 1.0 : 0.65) * smoothstep(0.05, 0.85, alpha);")
+replace("shaders/mmd.hlsl",
+        "        float shape = lerp(0.82, 1.0, smoothstep(-0.25, 0.75, ndl));",
+        "        float shape = lerp(0.60, 1.08, smoothstep(-0.35, 0.75, ndl));\n        shape = lerp(shape, 1.0, flat * 0.35);")
+replace("shaders/mmd.hlsl",
+        "    const float tag = envSpecOn ? kReflTagPbrBase - pbrReflW : reflectivity;",
+        "    if (gAutoLumParams.z > 0.5 && !(gFlags & (MAT_STAGE | MAT_AUTO_LUMINOUS))) {\n        float amount = (gAutoLumParams.z > 1.5 ? 1.0 : 0.65) * smoothstep(0.05, 0.85, alpha);\n        float shape = lerp(0.65, 1.06, smoothstep(-0.35, 0.75, ndl));\n        color *= lerp(1.0, shape, amount * (1.0 - 0.35 * flat));\n    }\n    const float tag = envSpecOn ? kReflTagPbrBase - pbrReflW : reflectivity;")
