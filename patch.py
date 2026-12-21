@@ -2101,37 +2101,17 @@ replace("src/app/UiStudio.cpp",
 replace("src/render/Renderer.cpp",
         "(settings_.ssr && EffectivePath() == RenderPath::RayTraced) ? 1.0f : 0.0f, 0.0f, 0.0f};",
         "(settings_.ssr && EffectivePath() == RenderPath::RayTraced) ? 1.0f : 0.0f, float(settings_.arcMaterialMode), 0.0f};")
-replace("shaders/mmd.hlsl",
-        "    if (gSpecularPower > 0.0) {\n        float3 h = normalize(L + V);\n        c += pow(saturate(dot(h, n)), gSpecularPower) * gSpecular * gLightColor * sh;\n    }",
-        "    const bool arcMaterial = gAutoLumParams.z > 0.5 && alpha > 0.9 && !(gFlags & (MAT_STAGE | MAT_FLAT | MAT_TOON_MAP | MAT_SPHERE_ADD | MAT_AUTO_LUMINOUS));\n    if (gSpecularPower > 0.0 && !arcMaterial) {\n        float3 h = normalize(L + V);\n        c += pow(saturate(dot(h, n)), gSpecularPower) * gSpecular * gLightColor * sh;\n    }")
-replace("shaders/mmd.hlsl",
-        "    color += albedoLin * ScreenLightsDiffuse(i.worldPos, n);\n\n    float reflectivity = gReflectivity;",
-        "    color += albedoLin * ScreenLightsDiffuse(i.worldPos, n);\n    if (arcMaterial) {\n        const float strength = gAutoLumParams.z > 1.5 ? 1.0 : 0.55;\n        float pr = clamp(sqrt(2.0 / (max(gSpecularPower, 0.0) + 2.0)), 0.25, 0.95);\n        float variance = max(dot(ddx(n), ddx(n)), dot(ddy(n), ddy(n)));\n        float rough = clamp(pr * pr + min(variance, 0.25), 0.08, 1.0);\n        float3 f0 = lerp(float3(0.035,0.035,0.035), clamp(SrgbToLinear(saturate(gSpecular)), 0.02, 0.12), 0.5);\n        float3 sun = SrgbToLinear(saturate(gLightColor)) * gSunIntensity;\n        float nl = saturate(ndl);\n        float3 spec = PbrSpecularGGX(n, V, L, rough, f0) * sun * nl * saturate(sh);\n        float shape = lerp(0.82, 1.0, smoothstep(-0.25, 0.75, ndl));\n        color *= lerp(1.0, shape, strength);\n        color += min(max(spec, 0.0), 0.6) * strength;\n    }\n\n    float reflectivity = gReflectivity;")
 
-# V18.1.1: broaden material coverage and strengthen visible lighting response.
+# V18.2: replace weak additive legacy shading with shared directional relighting.
 replace("shaders/mmd.hlsl",
-        "    const bool arcMaterial = gAutoLumParams.z > 0.5 && alpha > 0.9 && !(gFlags & (MAT_STAGE | MAT_FLAT | MAT_TOON_MAP | MAT_SPHERE_ADD | MAT_AUTO_LUMINOUS));",
-        "    const bool arcMaterial = gAutoLumParams.z > 0.5 && !(gFlags & (MAT_STAGE | MAT_SPHERE_ADD | MAT_AUTO_LUMINOUS));")
+        "PSOut MmdShade(VSOut i, bool front, float3 n, float3 L, float3 V, float4 tex, float alpha) {",
+        "// Arc V18.2: shared directional relighting, preserving alpha and material texture.\nfloat3 ArcRelight(float3 color, float3 albedo, float3 n, float3 L, float3 V, float shadow, float alpha, float roughness) {\n    if (gAutoLumParams.z < 0.5 || gShading > 0.5 || (gFlags & (MAT_STAGE | MAT_SCREEN | MAT_MIRROR | MAT_AUTO_LUMINOUS))) return color;\n    float strength = gAutoLumParams.z > 1.5 ? 0.85 : 0.48;\n    float nl = dot(n,L);\n    float nv = saturate(dot(n,V));\n    float diffuse = 0.20 + 0.80 * smoothstep(-0.45,0.85,nl);\n    float3 sun = SrgbToLinear(saturate(gLightColor)) * gSunIntensity;\n    float3 key = albedo * sun * diffuse * lerp(0.35,1.0,saturate(shadow));\n    float3 fill = albedo * max(Hemisphere(n),0.0) * gHemiStrength * 0.35;\n    float3 hv = L + V;\n    float3 h = hv * rsqrt(max(dot(hv,hv),1e-6));\n    float exponent = lerp(96.0,8.0,saturate(roughness));\n    float spec = pow(saturate(dot(n,h)),exponent) * saturate(nl) * saturate(shadow);\n    float fresnel = 0.04 + 0.12 * pow(1.0-nv,5.0);\n    float3 relit = key + fill + sun * spec * fresnel;\n    return lerp(color,relit,strength * smoothstep(0.01,0.45,alpha));\n}\n\nPSOut MmdShade(VSOut i, bool front, float3 n, float3 L, float3 V, float4 tex, float alpha) {")
 replace("shaders/mmd.hlsl",
-        "        const float strength = gAutoLumParams.z > 1.5 ? 1.0 : 0.55;",
-        "        const float strength = (gAutoLumParams.z > 1.5 ? 1.0 : 0.65) * smoothstep(0.05, 0.85, alpha);")
+        "    color += AutoLumEmission(gFlags, gDiffuse, gSpecularPower, SrgbToLinear(saturate(tex.rgb)));\n    return PackOutput(color, alpha, n, alpha > 0.9 ? reflectivity : 0.0, i.curClip, i.prevClip);",
+        "    color = ArcRelight(color, albedoLin, n, L, V, sh, alpha, clamp(sqrt(2.0/(max(gSpecularPower,0.0)+2.0)),0.25,0.95));\n    color += AutoLumEmission(gFlags, gDiffuse, gSpecularPower, SrgbToLinear(saturate(tex.rgb)));\n    return PackOutput(color, alpha, n, alpha > 0.9 ? reflectivity : 0.0, i.curClip, i.prevClip);")
 replace("shaders/mmd.hlsl",
-        "        float shape = lerp(0.82, 1.0, smoothstep(-0.25, 0.75, ndl));",
-        "        float shape = lerp(0.60, 1.08, smoothstep(-0.35, 0.75, ndl));\n        shape = lerp(shape, 1.0, flat * 0.35);")
+        "        c9 += saturate(PbrEmissive(m, uv));",
+        "        c9 = ArcRelight(c9, SrgbToLinear(saturate(celAlbedo)), n, L, V, sh, alpha, 0.75);\n        c9 += saturate(PbrEmissive(m, uv));")
 replace("shaders/mmd.hlsl",
         "    const float tag = envSpecOn ? kReflTagPbrBase - pbrReflW : reflectivity;",
-        "    if (gAutoLumParams.z > 0.5 && !(gFlags & (MAT_STAGE | MAT_AUTO_LUMINOUS))) {\n        float amount = (gAutoLumParams.z > 1.5 ? 1.0 : 0.65) * smoothstep(0.05, 0.85, alpha);\n        float shape = lerp(0.65, 1.06, smoothstep(-0.35, 0.75, ndl));\n        color *= lerp(1.0, shape, amount * (1.0 - 0.35 * flat));\n    }\n    const float tag = envSpecOn ? kReflTagPbrBase - pbrReflW : reflectivity;")
-
-# V18.1.2: temporary GPU routing diagnostic; persisted settings still clamp to 0..2.
-replace("shaders/mmd.hlsl",
-        "    if (gPbrActive != 0u && gShading < 0.5) {\n        GpuPbrMaterial pbr = PbrLoadMaterial(gPbrSrv, gPbrIndex);\n        if (gPbrDebug != 0u)",
-        "    if (gAutoLumParams.z > 2.5) return PackOutput(float3(1,0,1), alpha, n, 0.0, i.curClip, i.prevClip);\n    if (gPbrActive != 0u && gShading < 0.5) {\n        GpuPbrMaterial pbr = PbrLoadMaterial(gPbrSrv, gPbrIndex);\n        if (gPbrDebug != 0u)")
-replace("shaders/mmd.hlsl",
-        "    PackResult r = PackShade(s);",
-        "    PackResult r = PackShade(s);\n    if (gAutoLumParams.z > 2.5) return PackOutput(float3(0,1,1), s.alpha, s.N, 0.0, i.curClip, i.prevClip);")
-replace("src/app/UiStudio.cpp",
-        "const char* materialModes[] = {\"Original\", \"Enhanced\", \"Cinematic\"};",
-        "const char* materialModes[] = {\"Original\", \"Enhanced\", \"Cinematic\", \"Diagnostic (temporary)\"};")
-replace("src/app/UiStudio.cpp",
-        "&settings_.arcMaterialMode, materialModes, 3);",
-        "&settings_.arcMaterialMode, materialModes, 4);")
+        "    // Preserve authored metallic and emissive PBR surfaces.\n    if (metal < 0.1 && max(max(PbrEmissive(m,uv).r,PbrEmissive(m,uv).g),PbrEmissive(m,uv).b) < 0.01)\n        color = ArcRelight(color, SrgbToLinear(saturate(diffAlbedo)), n, L, V, sh, alpha, 0.65);\n    const float tag = envSpecOn ? kReflTagPbrBase - pbrReflW : reflectivity;")
