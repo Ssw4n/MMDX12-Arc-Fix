@@ -2183,3 +2183,93 @@ replace('shaders/ssao.hlsl',
 replace('shaders/ssao.hlsl',
         '    return saturate(pow(ao, 1.6));',
         '    return saturate(pow(ao, 1.6))*ArcContactVisibility(P,N,radius);')
+
+# V18.4: infer morph categories from actual PMX targets; cache on the loaded model.
+replace("src/asset/PmxModel.h", "    std::vector<PmxMorph> morphs;", "    std::vector<PmxMorph> morphs;\n    mutable std::vector<unsigned char> arcMorphCategories;")
+(root / "src/asset/ArcMorphAnalysis.h").write_text(r'''#pragma once
+#include "asset/PmxModel.h"
+#include "render/ArcMaterialClass.h"
+#include <algorithm>
+#include <cmath>
+namespace mmdx {
+inline unsigned char ArcTargetCategory(std::string name) {
+    for (char& c : name) if (c >= 'A' && c <= 'Z') c += 'a'-'A';
+    for (auto t : {"tattoo","body paint","body marking","刺青","入れ墨","纹身","紋身","тату"})
+        if (name.find(t)!=std::string::npos) return 4;
+    auto k=ArcClassifyMaterial(name,"");
+    if (k==ArcMaterialClass::Cloth) return 3;
+    if (k!=ArcMaterialClass::Generic) return 1;
+    for (auto t : {"outfit","costume","garment","underwear","bikini","swimsuit","belt","corset","accessory","靴","下着","水着","衣装","服装","обув","бель","костюм"})
+        if (name.find(t)!=std::string::npos) return 3;
+    return 0;
+}
+inline const std::vector<unsigned char>& ArcAnalyzeMorphs(const PmxModel& p) {
+    auto& result=p.arcMorphCategories;
+    if (result.size()==p.morphs.size()) return result;
+    result.assign(p.morphs.size(),0);
+    std::vector<unsigned char> mat(p.materials.size()), bone(p.bones.size()), vertex(p.vertices.size());
+    for (size_t i=0;i<bone.size();++i)
+        bone[i]=ArcTargetCategory(p.bones[i].name+" "+p.bones[i].nameEn);
+    size_t cursor=0;
+    for (size_t i=0;i<mat.size();++i) {
+        const auto& m=p.materials[i];
+        auto k=ArcTargetCategory(m.name+" "+m.nameEn);
+        if (!k && m.textureIndex>=0 && size_t(m.textureIndex)<p.textures.size())
+            k=ArcTargetCategory(p.textures[m.textureIndex]);
+        const size_t end=cursor+std::min(size_t(m.indexCount),p.indices.size()-cursor);
+        if (!k) {
+            double cloth=0,total=0;
+            for(size_t j=cursor;j<end;++j) if(p.indices[j]<p.vertices.size()) {
+                const auto& v=p.vertices[p.indices[j]];
+                for(int b=0;b<4;++b) if(v.boneIndex[b]>=0 && size_t(v.boneIndex[b])<bone.size() && v.boneWeight[b]>0) {
+                    total+=v.boneWeight[b];
+                    if(bone[v.boneIndex[b]]==3) cloth+=v.boneWeight[b];
+                }
+            }
+            if(total>0 && cloth/total>0.65) k=3;
+        }
+        mat[i]=k;
+        for(;cursor<end;++cursor) if(p.indices[cursor]<vertex.size()) {
+            auto& v=vertex[p.indices[cursor]];
+            unsigned char label=k?k:1;
+            if(!v) v=label; else if(v!=label) v=1;
+        }
+    }
+    for(size_t i=0;i<p.morphs.size();++i) {
+        const auto& m=p.morphs[i];
+        unsigned counts[5]={};
+        auto vote=[&](unsigned char k){++counts[k<5?k:0];};
+        for(const auto& o:m.materialOffsets) {
+            if(o.material<0) vote(1);
+            else if(size_t(o.material)<mat.size()) vote(mat[o.material]);
+        }
+        for(const auto& o:m.vertexOffsets) if(o.vertex>=0 && size_t(o.vertex)<vertex.size()) vote(vertex[o.vertex]);
+        for(const auto& o:m.boneOffsets) if(o.bone>=0 && size_t(o.bone)<bone.size()) vote(bone[o.bone]);
+        unsigned total=counts[0]+counts[1]+counts[3]+counts[4];
+        if(total && counts[4]==total) result[i]=4;
+        else if(total && counts[3]==total) result[i]=3;
+    }
+    // Bounded fixed point: mixed, unresolved and cyclic groups remain unclassified.
+    for(size_t pass=0;pass<std::min(p.morphs.size(),size_t(64));++pass) {
+        bool changed=false;
+        for(size_t i=0;i<p.morphs.size();++i) {
+            const auto& m=p.morphs[i];
+            if(result[i] || m.groupOffsets.empty()) continue;
+            unsigned char k=0; bool valid=true;
+            for(const auto& o:m.groupOffsets) {
+                if(std::abs(o.weight)<1e-6f) continue;
+                if(o.morph<0 || size_t(o.morph)>=result.size() || !result[o.morph]) {valid=false;break;}
+                if(k && k!=result[o.morph]) {valid=false;break;}
+                k=result[o.morph];
+            }
+            if(valid && k) {result[i]=k;changed=true;}
+        }
+        if(!changed) break;
+    }
+    return result;
+}
+}
+''', encoding="utf-8")
+replace("src/app/UiStudioPose.cpp", '#include "anim/ModelInstance.h"', '#include "anim/ModelInstance.h"\n#include "asset/ArcMorphAnalysis.h"')
+replace("src/app/UiStudioPose.cpp", "    std::vector<int> slots[6];", "    const auto& arcCategories = ArcAnalyzeMorphs(pmx);\n    std::vector<int> slots[6];")
+replace("src/app/UiStudioPose.cpp", "        const int panel = MorphPanelSlot(pmx.morphs[i].panel);\n        slots[tattoo ? 4 : clothing ? 3 : (panel == 3 ? 5 : panel)].push_back((int)i);", "        const int panel = MorphPanelSlot(pmx.morphs[i].panel);\n        const auto inferred = arcCategories[i];\n        slots[tattoo || inferred == 4 ? 4 : clothing || inferred == 3 ? 3 : (panel == 3 ? 5 : panel)].push_back((int)i);")
