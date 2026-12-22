@@ -1482,3 +1482,55 @@ replace("tools/arc_v18_material_test.cpp",
     assert(ArcClassifyMaterialWithTexture("unknown","","gold.png") == ArcMaterialClass::Generic);
     assert(ArcClassifyMaterialWithTexture("unknown","","dress.png") == ArcMaterialClass::Cloth);
     for (unsigned i=0;i<8;i++)""")
+
+
+# V18.7.1: infer unnamed bone targets from exclusive garment geometry,
+# and use authored display frames as secondary evidence.
+replace("src/asset/ArcMorphAnalysis.h",
+        "    for(size_t i=0;i<p.morphs.size();++i) {\n        const auto& m=p.morphs[i];\n        unsigned counts[5]={};",
+        """    std::vector<double> garmentWeight(bone.size()), otherWeight(bone.size());
+    for(size_t i=0;i<p.vertices.size();++i) {
+        const auto& v=p.vertices[i];
+        for(int b=0;b<4;++b) {
+            const int id=v.boneIndex[b];
+            if(id<0 || size_t(id)>=bone.size() || v.boneWeight[b]<=0) continue;
+            (vertex[i]==3 ? garmentWeight[id] : otherWeight[id]) += v.boneWeight[b];
+        }
+    }
+    for(size_t i=0;i<bone.size();++i)
+        if(!bone[i] && garmentWeight[i]>=1.0 && otherWeight[i]<1e-6) bone[i]=3;
+    std::vector<unsigned char> frameHint(p.morphs.size(),0);
+    for(const auto& frame:p.displayFrames) {
+        if(frame.special || ArcTargetCategory(frame.name+" "+frame.nameEn)!=3) continue;
+        for(const auto& item:frame.items)
+            if(item.morph && item.index>=0 && size_t(item.index)<frameHint.size())
+                frameHint[item.index]=3;
+    }
+    for(size_t i=0;i<p.morphs.size();++i) {
+        const auto& m=p.morphs[i];
+        unsigned counts[5]={};""")
+replace("src/asset/ArcMorphAnalysis.h",
+        "        else if(total && counts[3]==total) result[i]=3;",
+        """        else if(total && counts[3]==total) result[i]=3;
+        else if(frameHint[i]==3 && !counts[1] && !counts[4] &&
+                !m.materialOffsets.empty() && m.vertexOffsets.empty() && m.boneOffsets.empty()) {
+            bool visibilityOnly=true;
+            for(const auto& o:m.materialOffsets) {
+                if(o.material<0 || size_t(o.material)>=mat.size() || o.operation>1) {
+                    visibilityOnly=false; break;
+                }
+                const float a=p.materials[o.material].diffuse.w;
+                const float target=o.operation==0 ? a*o.diffuse.w : a+o.diffuse.w;
+                if(!std::isfinite(target) || std::abs(target-a)<0.5f ||
+                   (target>0.05f && target<0.95f)) {visibilityOnly=false;break;}
+            }
+            if(visibilityOnly) result[i]=3;
+        }""")
+replace("src/asset/ArcMorphAnalysis.h",
+        '    if (k!=ArcMaterialClass::Generic) return 1;',
+        '''    if (k!=ArcMaterialClass::Generic) return 1;
+    for(auto t: {"neck tie","necktie","wristband","bunny tail","undies","bra1","bra2","brassiere","panties","lingerie","ネクタイ","リストバンド"})
+        if(name.find(t)!=std::string::npos) return 3;''')
+replace("src/app/UiStudioPose.cpp",
+        "clothing || inferred == 3 ? 3",
+        "clothing || inferred == 3 || ArcTargetCategory(pmx.morphs[i].name + \" \" + pmx.morphs[i].nameEn) == 3 ? 3")
