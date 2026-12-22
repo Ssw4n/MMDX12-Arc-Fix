@@ -1571,3 +1571,57 @@ replace("shaders/rtreflect.hlsl",
     // Original shading retains the previous single-hit path.
     float3 radiance = gAutoLumParams.z > 0.5 ? ArcReflectionRadiance(hit, R) : ReflectHitRadiance(hit, R);
     gReflOut[p] = float4(radiance, confidence);""")
+
+
+# V19.1: deterministic glossy reflection sampling and bounded dielectric crossings.
+replace("shaders/rtreflect.hlsl",
+        "        if ((g.flags & MAT_MIRROR) == 0u) return throughput * ReflectHitRadiance(hit, R);",
+        """        if ((g.flags & RTG_TRANSMISSIVE) != 0u && g.pbrIndex != 0xFFFFFFFFu) {
+            RtSurface glass = FetchSurface(g, hit.prim, hit.bary);
+            GpuPbrMaterial pm = PbrLoadMaterial((int)g.pbrSrv, g.pbrIndex);
+            bool entering = dot(R, glass.faceNormal) < 0.0;
+            float3 N = entering ? glass.faceNormal : -glass.faceNormal;
+            float ior = max(pm.transmission.y, 1.0);
+            float eta = entering ? 1.0 / ior : ior;
+            float3 T = refract(R, N, eta);
+            if (dot(T,T) < 1e-6) T = reflect(R,N);
+            else throughput *= TransmissiveShadowTint(g, hit.prim, hit.bary, R, entering);
+            R = normalize(T);
+            if (bounce + 1u >= kMaxMirrorBounces) return throughput * SkyColor(R);
+            if (!TraceClosest(OffsetRayOrigin(glass.pos, dot(R,N)>0.0 ? N : -N), R, 0.0, gP0.z, 0.5, hit))
+                return throughput * SkyColor(R);
+            continue;
+        }
+        if ((g.flags & MAT_MIRROR) == 0u) return throughput * ReflectHitRadiance(hit, R);""")
+replace("shaders/rtreflect.hlsl",
+        "    // One sharp ray: a jittered (glossy) ray is speckled noise without temporal accumulation.",
+        """    // Fixed symmetric samples avoid frame-random noise. The existing reflection
+    // tag is a gloss proxy, not a dedicated roughness buffer.
+    if (gAutoLumParams.z > 0.5) {
+        float gloss = ReflTagGate(nt.z);
+        float spread = (1.0-saturate(gloss))*0.10;
+        float3 axis = abs(R.y)<0.95 ? float3(0,1,0) : float3(1,0,0);
+        float3 tangent = normalize(cross(axis,R));
+        float3 bitangent = cross(R,tangent);
+        float3 sum = 0.0;
+        float weight = 0.0;
+        uint samples = gAutoLumParams.z > 1.5 ? 5u : 3u;
+        [loop] for(uint j=0u;j<samples;++j) {
+            float3 delta = j==1u ? tangent : j==2u ? -tangent :
+                           j==3u ? bitangent : j==4u ? -bitangent : float3(0,0,0);
+            float3 ray = normalize(R+delta*spread);
+            if(dot(ray,wn)<=0.0) continue;
+            RtHit hhit;
+            if(TraceClosest(OffsetRayOrigin(wp,wn),ray,0.0,gP0.z,0.5,hhit)) {
+                float wgt = pbr ? 1.0 : lerp(0.8,0.35,saturate(hhit.t/300.0));
+                sum += ArcReflectionRadiance(hhit,ray)*wgt;
+                weight += wgt;
+            } else if(!pbr) {
+                sum += SkyColor(ray)*0.6;
+                weight += 0.6;
+            }
+        }
+        gReflOut[p] = float4(sum/max(weight,1e-5),weight/float(samples));
+        return;
+    }
+    // One sharp ray: a jittered (glossy) ray is speckled noise without temporal accumulation.""")
