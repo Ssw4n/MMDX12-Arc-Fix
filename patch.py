@@ -1625,3 +1625,35 @@ replace("shaders/rtreflect.hlsl",
         return;
     }
     // One sharp ray: a jittered (glossy) ray is speckled noise without temporal accumulation.""")
+
+
+# V19.2: material-aware lighting and chromatic visibility in compute reflections.
+# Do not expand the fragile scene pixel shader on Intel Arc.
+replace("shaders/rtreflect.hlsl",
+        '#include "reflect_hit.hlsli"',
+        '#define ARC_REFLECT_COMPUTE 1\n#include "reflect_hit.hlsli"')
+replace("shaders/reflect_hit.hlsli",
+        "            shadowFactor = ShadowTransmission(rawVis, l.shadowDensity, l.shadowColor);",
+        """            shadowFactor = ShadowTransmission(rawVis, l.shadowDensity, l.shadowColor);
+#ifdef ARC_REFLECT_COMPUTE
+            if (gAutoLumParams.z > 0.5) {
+                float3 tint = saturate(TraceShadowRayTinted(OffsetRayOrigin(s.pos,s.faceNormal),ld,
+                                             max(dist-0.05,0.0),RT_MASK_CHARACTER));
+                shadowFactor = float3(ShadowTransmission(tint.r,l.shadowDensity,l.shadowColor).r,
+                                      ShadowTransmission(tint.g,l.shadowDensity,l.shadowColor).g,
+                                      ShadowTransmission(tint.b,l.shadowDensity,l.shadowColor).b);
+            }
+#endif""")
+replace("shaders/reflect_hit.hlsli",
+        "    return SrgbToLinear(saturate(c)) * gSunIntensity + albedoLin * hemi * gHemiStrength + pbrEmissive +",
+        """#ifdef ARC_REFLECT_COMPUTE
+    if (gAutoLumParams.z > 0.5 && g.pbrIndex == 0xFFFFFFFFu) {
+        ArcMaterial arc = ArcMaterialOf(g.flags,g.specular,g.specularPower,albedoLin,g.diffuse.a*tex.a);
+        float3 extra = ArcMaterialDirect(arc,albedoLin,s.normal,L,-R,
+                           ArcFallbackTangent(s.normal),shTrans,0.0);
+        return max(SrgbToLinear(saturate(c))*gSunIntensity +
+                   albedoLin*hemi*gHemiStrength + pbrEmissive +
+                   albedoLin*ReflectPunctualLights(s) + extra,0.0);
+    }
+#endif
+    return SrgbToLinear(saturate(c)) * gSunIntensity + albedoLin * hemi * gHemiStrength + pbrEmissive +""")
