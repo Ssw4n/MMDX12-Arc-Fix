@@ -1408,7 +1408,7 @@ replace("src/render/ArcCompat.h",
         '    if (selected!=4) {\n        sceneMode.store(selected);\n        // Default to raster scene shadows; explicit environment modes remain diagnostic.\n        if (!overrideMode) ForceHybrid();\n        return StartResult::Compatible;\n    }')
 replace("src/render/ArcCompat.h",
         '    sceneMode.store(1);\n    rejectedOriginal.store(true);',
-        '    sceneMode.store(1);\n    ForceHybrid();\n    rejectedOriginal.store(true);')
+        '    sceneMode.store(1);\n    forceHybrid.store(true);\n    rejectedOriginal.store(true);')
 replace("src/render/ArcCompat.h",
         '    if (h==INVALID_HANDLE_VALUE) return StartResult::Unavailable;',
         '    if (h==INVALID_HANDLE_VALUE) { ForceHybrid(); return StartResult::Unavailable; }')
