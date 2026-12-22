@@ -1445,3 +1445,40 @@ replace("src/anim/Physics.cpp",
 replace("src/anim/Physics.cpp",
         "rigid bodies (%d driving bones, %d unjointed made kinematic)",
         "rigid bodies (%d simulated bodies, %d unjointed made kinematic)")
+
+
+# V18.7: conservative secondary evidence from the diffuse texture filename.
+replace("src/render/ArcMaterialClass.h",
+        "inline uint32_t ArcMaterialBits(ArcMaterialClass c)",
+        """inline ArcMaterialClass ArcClassifyMaterialWithTexture(const std::string& jp,
+        const std::string& en, const std::string& texture) {
+    const auto primary = ArcClassifyMaterial(jp, en);
+    if (primary != ArcMaterialClass::Generic) return primary;
+    // Ignore directory names: a shared folder often describes the entire character.
+    const auto slash = texture.find_last_of("/\\\\");
+    const auto file = texture.substr(slash == std::string::npos ? 0 : slash + 1);
+    const auto hint = ArcClassifyMaterial(file, "");
+    // A filename alone is not enough to infer metal, glass or skin.
+    if (hint == ArcMaterialClass::Hair || hint == ArcMaterialClass::Cloth ||
+        hint == ArcMaterialClass::Eye || hint == ArcMaterialClass::Preserve) return hint;
+    return ArcMaterialClass::Generic;
+}
+inline uint32_t ArcMaterialBits(ArcMaterialClass c)""")
+replace("src/render/GpuModel.cpp",
+        """        // Classify once at model load, without texture-name or skin-colour assumptions.
+        if (role != ModelRole::Stage) c.flags |= ArcMaterialBits(ArcClassifyMaterial(m.name, m.nameEn));""",
+        """        // Explicit material names take priority; texture basename is secondary evidence.
+        if (role != ModelRole::Stage) {
+            const std::string texName = m.textureIndex >= 0 &&
+                (size_t)m.textureIndex < pmx.textures.size() ?
+                pmx.textures[(size_t)m.textureIndex] : std::string();
+            c.flags |= ArcMaterialBits(ArcClassifyMaterialWithTexture(m.name, m.nameEn, texName));
+        }""")
+replace("tools/arc_v18_material_test.cpp",
+        "    for (unsigned i=0;i<8;i++)",
+        """    assert(ArcClassifyMaterialWithTexture("unknown","","textures/hair.png") == ArcMaterialClass::Hair);
+    assert(ArcClassifyMaterialWithTexture("unknown","","hair/unknown.png") == ArcMaterialClass::Generic);
+    assert(ArcClassifyMaterialWithTexture("skin","","hair.png") == ArcMaterialClass::Skin);
+    assert(ArcClassifyMaterialWithTexture("unknown","","gold.png") == ArcMaterialClass::Generic);
+    assert(ArcClassifyMaterialWithTexture("unknown","","dress.png") == ArcMaterialClass::Cloth);
+    for (unsigned i=0;i<8;i++)""")
