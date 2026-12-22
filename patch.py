@@ -1534,3 +1534,40 @@ replace("src/asset/ArcMorphAnalysis.h",
 replace("src/app/UiStudioPose.cpp",
         "clothing || inferred == 3 ? 3",
         "clothing || inferred == 3 || ArcTargetCategory(pmx.morphs[i].name + \" \" + pmx.morphs[i].nameEn) == 3 ? 3")
+
+
+# V19.0: follow mirror hits in the ordinary compute reflection pass.
+# Keep scene PSOs and the original RT recovery policy unchanged.
+replace("shaders/rtreflect.hlsl",
+        "[numthreads(8, 8, 1)]\nvoid CSReflect(uint3 id : SV_DispatchThreadID) {",
+        """float3 ArcReflectionRadiance(RtHit hit, float3 R) {
+    float3 throughput = 1.0;
+    [loop] for (uint bounce = 0u; bounce < kMaxMirrorBounces; ++bounce) {
+        RtGeometry g = LoadGeometry(hit.instanceId, hit.geometryIndex);
+        if ((g.flags & MAT_MIRROR) == 0u) return throughput * ReflectHitRadiance(hit, R);
+        RtSurface s = FetchSurface(g, hit.prim, hit.bary);
+        if (dot(s.faceNormal, R) > 0.0) s.faceNormal = -s.faceNormal;
+        if (dot(s.normal, s.faceNormal) < 0.0) s.normal = -s.normal;
+        float3 tint = SrgbToLinear(g.diffuse.rgb);
+        if (g.pbrIndex != 0xFFFFFFFFu) {
+            GpuPbrMaterial pm = PbrLoadMaterial((int)g.pbrSrv, g.pbrIndex);
+            tint = PbrAlbedo(pm, s.uv, g.diffuse.rgb);
+        }
+        throughput *= saturate(tint);
+        R = reflect(R, s.normal);
+        if (dot(R, s.faceNormal) <= 0.0) return throughput * SkyColor(R);
+        if (bounce + 1u >= kMaxMirrorBounces) return throughput;
+        if (!TraceClosest(OffsetRayOrigin(s.pos, s.faceNormal), R, 0.0, gP0.z, 0.5, hit))
+            return throughput * SkyColor(R);
+    }
+    return throughput;
+}
+
+[numthreads(8, 8, 1)]
+void CSReflect(uint3 id : SV_DispatchThreadID) {""")
+replace("shaders/rtreflect.hlsl",
+        "    gReflOut[p] = float4(ReflectHitRadiance(hit, R), pbr ? 1.0 : lerp(0.8, 0.35, saturate(hit.t / 300.0)));",
+        """    const float confidence = pbr ? 1.0 : lerp(0.8, 0.35, saturate(hit.t / 300.0));
+    // Original shading retains the previous single-hit path.
+    float3 radiance = gAutoLumParams.z > 0.5 ? ArcReflectionRadiance(hit, R) : ReflectHitRadiance(hit, R);
+    gReflOut[p] = float4(radiance, confidence);""")
