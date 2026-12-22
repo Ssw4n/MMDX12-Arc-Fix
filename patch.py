@@ -1421,3 +1421,27 @@ replace("tools/arc_v15_rt_guard_test.cpp",
 replace("tools/arc_v15_rt_guard_test.cpp",
         'if(SceneMode()!=1 || !TakeOriginalRejected() || TakeOriginalRejected())',
         'if(SceneMode()!=1 || SceneRtEnabled() || !TakeOriginalRejected() || TakeOriginalRejected())')
+
+
+# V18.6: native physics reset and topology correctness.
+replace("src/anim/Physics.cpp",
+        """        if (pj.rigidBodyA >= 0 && pj.rigidBodyA < bodyTotal) jointed[pj.rigidBodyA] = true;
+        if (pj.rigidBodyB >= 0 && pj.rigidBodyB < bodyTotal) jointed[pj.rigidBodyB] = true;""",
+        """        if (pj.rigidBodyA < 0 || pj.rigidBodyA >= bodyTotal ||
+            pj.rigidBodyB < 0 || pj.rigidBodyB >= bodyTotal ||
+            pj.rigidBodyA == pj.rigidBodyB) continue;
+        jointed[pj.rigidBodyA] = true;
+        jointed[pj.rigidBodyB] = true;""")
+replace("src/anim/Physics.cpp",
+        """        b.rb->setWorldTransform(t);
+        b.rb->setInterpolationWorldTransform(t);""",
+        """        // Refresh the rigid body's world inertia tensor as well as its pose.
+        b.rb->setCenterOfMassTransform(t);
+        b.rb->setInterpolationWorldTransform(t);""")
+replace("src/anim/Physics.cpp",
+        """        if (b.mode != 0 && b.bone >= 0) ++dynamicCount_;""",
+        """        // Auxiliary bodies without a bone still participate in joint simulation.
+        if (b.mode != 0) ++dynamicCount_;""")
+replace("src/anim/Physics.cpp",
+        "rigid bodies (%d driving bones, %d unjointed made kinematic)",
+        "rigid bodies (%d simulated bodies, %d unjointed made kinematic)")
