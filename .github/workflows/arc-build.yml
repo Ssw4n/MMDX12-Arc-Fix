@@ -49,7 +49,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           .\arc_v18_material_test.exe
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-      - name: Validate V18 shader compilation
+      - name: Validate V19 shader compilation
         shell: pwsh
         run: |
           $dxc = Get-Command dxc.exe -ErrorAction SilentlyContinue
@@ -58,9 +58,9 @@ jobs:
             $candidate = Get-ChildItem "C:\Program Files (x86)\Windows Kits\10\bin" -Filter dxc.exe -File -Recurse -ErrorAction SilentlyContinue | Where-Object { $_.Directory.Name -eq 'x64' } | Sort-Object FullName -Descending | Select-Object -First 1
             if ($candidate) { $compiler = $candidate.FullName }
           }
-          if (-not $compiler) { throw 'DXC is required to validate patched V18 HLSL' }
+          if (-not $compiler) { throw 'DXC is required to validate patched V19 HLSL' }
           function Test-Shader([string]$file, [string]$entry, [string]$target, [string[]]$defines = @()) {
-            & $compiler -HV 2018 -O1 -T $target -E $entry -I upstream/shaders @defines -Fo "$env:TEMP\arc-v18-$entry-$target.dxil" "upstream/shaders/$file"
+            & $compiler -HV 2018 -O1 -T $target -E $entry -I upstream/shaders @defines -Fo "$env:TEMP\arc-v19-$entry-$target.dxil" "upstream/shaders/$file"
             if ($LASTEXITCODE -ne 0) { throw "DXC rejected $file $entry $target" }
           }
           Test-Shader 'mmd.hlsl' 'PSMain' 'ps_6_0'
@@ -70,6 +70,8 @@ jobs:
           Test-Shader 'pathtrace.hlsl' 'CSPathTrace' 'cs_6_5'
           Test-Shader 'offline_gi.hlsl' 'CSRender' 'cs_6_5'
           Test-Shader 'offline_gi.hlsl' 'CSPrepassLevel' 'cs_6_5'
+          Test-Shader 'rtreflect.hlsl' 'CSReflect' 'cs_6_5'
+          Test-Shader 'rtreflect.hlsl' 'CSReflectMirror' 'cs_6_5'
       - name: Install Ninja
         run: python -m pip install ninja
       - name: Validate V17.4 compatibility contracts
@@ -105,6 +107,11 @@ jobs:
           Copy-Item upstream/shaders/rt_common.hlsli out/shaders/rt_common.hlsli
           Copy-Item upstream/shaders/pathtrace.hlsl out/shaders/pathtrace.hlsl
           Copy-Item upstream/shaders/offline_gi.hlsl out/shaders/offline_gi.hlsl
+          Copy-Item upstream/shaders/rtreflect.hlsl out/shaders/rtreflect.hlsl
+          $reflection = Get-Content out/shaders/rtreflect.hlsl -Raw
+          if (-not $reflection.Contains('ArcReflectionRadiance(hit, R)')) { throw 'V19 reflection patch missing in package' }
+          if ((Get-FileHash upstream/shaders/rtreflect.hlsl).Hash -ne (Get-FileHash out/shaders/rtreflect.hlsl).Hash) { throw 'Packaged reflection shader hash mismatch' }
+          Write-Host 'V19 reflection shader validated and included in package.'
           Copy-Item upstream/LICENSE out/LICENSE.txt
           Copy-Item PATCH-NOTES.txt out/PATCH-NOTES.txt
           (Get-FileHash out/MMDX12.exe -Algorithm SHA256).Hash | Set-Content out/SHA256.txt
