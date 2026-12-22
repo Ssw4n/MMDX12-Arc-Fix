@@ -1399,3 +1399,25 @@ inline const std::vector<unsigned char>& ArcAnalyzeMorphs(const PmxModel& p) {
 replace("src/app/UiStudioPose.cpp", '#include "anim/ModelInstance.h"', '#include "anim/ModelInstance.h"\n#include "asset/ArcMorphAnalysis.h"')
 replace("src/app/UiStudioPose.cpp", "    std::vector<int> slots[6];", "    const auto& arcCategories = ArcAnalyzeMorphs(pmx);\n    std::vector<int> slots[6];")
 replace("src/app/UiStudioPose.cpp", "        const int panel = MorphPanelSlot(pmx.morphs[i].panel);\n        slots[tattoo ? 4 : clothing ? 3 : (panel == 3 ? 5 : panel)].push_back((int)i);", "        const int panel = MorphPanelSlot(pmx.morphs[i].panel);\n        const auto inferred = arcCategories[i];\n        slots[tattoo || inferred == 4 ? 4 : clothing || inferred == 3 ? 3 : (panel == 3 ? 5 : panel)].push_back((int)i);")
+
+
+# V18.5.1: isolate legacy Intel scene ray-shadow experiments from the default RT path.
+# Keep compute DXR and the guarded original scene path available.
+replace("src/render/ArcCompat.h",
+        '    if (selected!=4) {\n        sceneMode.store(selected);\n        return StartResult::Compatible;\n    }',
+        '    if (selected!=4) {\n        sceneMode.store(selected);\n        // Default to raster scene shadows; explicit environment modes remain diagnostic.\n        if (!overrideMode) ForceHybrid();\n        return StartResult::Compatible;\n    }')
+replace("src/render/ArcCompat.h",
+        '    sceneMode.store(1);\n    rejectedOriginal.store(true);',
+        '    sceneMode.store(1);\n    ForceHybrid();\n    rejectedOriginal.store(true);')
+replace("src/render/ArcCompat.h",
+        '    if (h==INVALID_HANDLE_VALUE) return StartResult::Unavailable;',
+        '    if (h==INVALID_HANDLE_VALUE) { ForceHybrid(); return StartResult::Unavailable; }')
+replace("src/render/ArcCompat.h",
+        '        RemoveOwnedMarker(h);\n        return StartResult::Recovered;',
+        '        RemoveOwnedMarker(h);\n        ForceHybrid();\n        return StartResult::Recovered;')
+replace("tools/arc_v15_rt_guard_test.cpp",
+        'if(ConfigureSession(false,marker)!=StartResult::Compatible || SceneMode()!=1 ||',
+        'if(ConfigureSession(false,marker)!=StartResult::Compatible || SceneMode()!=1 || SceneRtEnabled() ||')
+replace("tools/arc_v15_rt_guard_test.cpp",
+        'if(SceneMode()!=1 || !TakeOriginalRejected() || TakeOriginalRejected())',
+        'if(SceneMode()!=1 || SceneRtEnabled() || !TakeOriginalRejected() || TakeOriginalRejected())')
