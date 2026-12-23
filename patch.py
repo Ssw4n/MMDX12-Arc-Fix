@@ -1657,3 +1657,34 @@ replace("shaders/reflect_hit.hlsli",
     }
 #endif
     return SrgbToLinear(saturate(c)) * gSunIntensity + albedoLin * hemi * gHemiStrength + pbrEmissive +""")
+
+
+# V19.3: stable symmetric sun visibility at reflected hits, preserving Original.
+replace("shaders/reflect_hit.hlsli",
+        "    float3 shTrans = ShadowTransmission(sh, gSunShadowParams.z, gSunShadowColor.rgb);",
+        """    float3 shTrans = ShadowTransmission(sh, gSunShadowParams.z, gSunShadowColor.rgb);
+#ifdef ARC_REFLECT_COMPUTE
+    if (gAutoLumParams.z > 0.5 && (g.flags & MAT_RECEIVE) &&
+        gCascadeSplits.w > 0.5 && ndl > 0 && gSunShadowParams.x > 0.5) {
+        float3 origin = OffsetRayOrigin(s.pos,s.faceNormal);
+        float3 axis = abs(L.y)<0.95 ? float3(0,1,0) : float3(1,0,0);
+        float3 t = normalize(cross(axis,L));
+        float3 b = cross(L,t);
+        float3 vis = 0.0;
+        uint count = gAutoLumParams.z > 1.5 ? 5u : 3u;
+        [loop] for(uint j=0u;j<count;++j) {
+            float3 offset = j==1u ? t : j==2u ? -t : j==3u ? b : j==4u ? -b : float3(0,0,0);
+            float3 ray = normalize(L+offset*0.008);
+            vis += saturate(TraceShadowRayTinted(origin,ray,2000.0,0xFFu));
+        }
+        vis /= float(count);
+        shTrans = float3(ShadowTransmission(vis.r,gSunShadowParams.z,gSunShadowColor.rgb).r,
+                         ShadowTransmission(vis.g,gSunShadowParams.z,gSunShadowColor.rgb).g,
+                         ShadowTransmission(vis.b,gSunShadowParams.z,gSunShadowColor.rgb).b);
+    }
+#endif""")
+# Extend the dielectric continuation to full-resolution mirror hits only in enhanced modes.
+replace("shaders/rtreflect.hlsl",
+        "            color = throughput * ReflectHitRadiance(hit, R);",
+        """            color = throughput * (gAutoLumParams.z > 0.5 ?
+                ArcReflectionRadiance(hit,R) : ReflectHitRadiance(hit,R));""")
