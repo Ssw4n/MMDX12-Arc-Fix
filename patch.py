@@ -1688,3 +1688,34 @@ replace("shaders/rtreflect.hlsl",
         "            color = throughput * ReflectHitRadiance(hit, R);",
         """            color = throughput * (gAutoLumParams.z > 0.5 ?
                 ArcReflectionRadiance(hit,R) : ReflectHitRadiance(hit,R));""")
+
+
+# V19.4: recover source material roughness using a depth-validated primary hit.
+# No changes to the normal buffer ABI or scene PSOs.
+replace("shaders/rtreflect.hlsl",
+        "        float spread = (1.0-saturate(gloss))*0.10;",
+        """        float rough = 1.0-saturate(gloss);
+        float distanceToSurface = length(wp-gEyePos);
+        float tolerance = max(0.03,distanceToSurface*0.0005);
+        RtHit sourceHit;
+        if (distanceToSurface > tolerance &&
+            TraceClosest(gEyePos,V,max(0.0,distanceToSurface-tolerance),
+                         distanceToSurface+tolerance,0.5,sourceHit)) {
+            RtGeometry source = LoadGeometry(sourceHit.instanceId,sourceHit.geometryIndex);
+            RtSurface surface = FetchSurface(source,sourceHit.prim,sourceHit.bary);
+            // Reject a different layer or mismatched surface at depth discontinuities.
+            if (length(surface.pos-wp)<=tolerance &&
+                abs(dot(surface.faceNormal,wn))>0.65) {
+                if (pbr && source.pbrIndex != 0xFFFFFFFFu) {
+                    GpuPbrMaterial pm = PbrLoadMaterial((int)source.pbrSrv,source.pbrIndex);
+                    rough = saturate(PbrSlotRoughness(pm.slots[PBR_SLOT_SMOOTHNESS],surface.uv));
+                } else if (!pbr && source.pbrIndex == 0xFFFFFFFFu) {
+                    float4 tex = SampleBaseTexture(source,surface.uv,0.0);
+                    float3 albedo = SrgbToLinear(saturate(MaterialAlbedo(source,tex.rgb)));
+                    ArcMaterial mat = ArcMaterialOf(source.flags,source.specular,
+                        source.specularPower,albedo,source.diffuse.a*tex.a);
+                    rough = lerp(rough,mat.rough,mat.weight);
+                }
+            }
+        }
+        float spread = clamp(rough*rough*0.18,0.0,0.18);""")
