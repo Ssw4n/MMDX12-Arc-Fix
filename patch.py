@@ -1791,3 +1791,44 @@ replace("shaders/offline_gi.hlsl", "                        const float w = dept
 replace("shaders/offline_gi.hlsl", "        L += T * (yEmission + (y.pbr ? y.pb.diffuse : y.albedo) / PI * DirectIrradiance(y, rng));", "        L += T * (yEmission + ArcGiDiffuse(y) / PI * DirectIrradiance(y, rng));")
 replace("shaders/offline_gi.hlsl", "                        L += T * w * (y.pbr ? y.pb.diffuse : y.albedo) / PI * cosS * Le * vis * es.weight;", "                        L += T * w * ArcGiDiffuse(y) / PI * cosS * Le * vis * es.weight;")
 replace("shaders/offline_gi.hlsl", "                        L += T * w * (y.pbr ? y.pb.diffuse : y.albedo) / PI * cosS * Le * vis / pdfSky;", "                        L += T * w * ArcGiDiffuse(y) / PI * cosS * Le * vis / pdfSky;")
+
+# V20.2: finish diffuse consistency and robust irradiance cache sampling.
+replace("shaders/offline_gi.hlsl",
+        "    if (gAutoLumParams.z <= 0.5 || !s.character || s.emitter || s.glass) return s.albedo;",
+        "    if (gAutoLumParams.z <= 0.5 || !s.character || s.emitter || s.glass || (s.g.flags & RTG_PT_PACK)) return s.albedo;")
+replace("shaders/offline_gi.hlsl",
+        "radiance += T * s.albedo * kToonIndirect * Eic / PI;",
+        "radiance += T * ArcGiDiffuse(s) * kToonIndirect * Eic / PI;")
+replace("shaders/offline_gi.hlsl",
+        "T *= s.albedo * kToonIndirect;",
+        "T *= ArcGiDiffuse(s) * kToonIndirect;")
+replace("shaders/offline_gi.hlsl",
+        "        float3 e = etex[pp].rgb;\n        float l = Luminance(e);",
+        """        float3 e = etex[pp].rgb;
+        if (gAutoLumParams.z > 0.5) {
+            if (any(isnan(e)) || any(isinf(e))) { discontinuity = true; continue; }
+            e = max(e,0.0);
+            float nw = smoothstep(normalMin,1.0,nd);
+            float dw = 1.0-smoothstep(0.0,max(limit,1e-6),dz);
+            wb *= lerp(0.5,1.0,nw*dw);
+        }
+        float l = Luminance(e);""")
+replace("shaders/offline_gi.hlsl",
+        "        ind += GatherPath(OffsetRayOrigin(sf.pos, sf.faceN), dir, tMin, prng);",
+        """        float3 sampleE = GatherPath(OffsetRayOrigin(sf.pos, sf.faceN), dir, tMin, prng);
+        if (gAutoLumParams.z > 0.5) {
+            if (any(isnan(sampleE)) || any(isinf(sampleE))) sampleE = 0.0;
+            sampleE = max(sampleE,0.0);
+            float l = Luminance(sampleE);
+            float cap = kFirefly * 2.0;
+            if (l > cap) sampleE *= cap/l;
+        }
+        ind += sampleE;""")
+replace("shaders/offline_gi.hlsl",
+        "    float lum = Luminance(radiance);\n    if (lum > kFirefly)",
+        """    if (gAutoLumParams.z > 0.5) {
+        if (any(isnan(radiance)) || any(isinf(radiance))) radiance = 0.0;
+        radiance = max(radiance,0.0);
+    }
+    float lum = Luminance(radiance);
+    if (lum > kFirefly)""")
