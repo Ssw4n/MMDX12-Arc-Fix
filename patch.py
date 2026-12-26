@@ -1719,3 +1719,29 @@ replace("shaders/rtreflect.hlsl",
             }
         }
         float spread = clamp(rough*rough*0.18,0.0,0.18);""")
+
+
+# V19.5: consistent perceptual roughness and opt-in short-range RT contact visibility.
+replace("shaders/rtreflect.hlsl",
+        "rough = saturate(PbrSlotRoughness(pm.slots[PBR_SLOT_SMOOTHNESS],surface.uv));",
+        "rough = sqrt(saturate(PbrSlotRoughness(pm.slots[PBR_SLOT_SMOOTHNESS],surface.uv)));")
+replace("shaders/mmd.hlsl",
+        "    return vis / (float)rays;\n}\n#define SHADOW_TERM",
+        """    float visibility = vis / (float)rays;
+#if !defined(ARC_RT_SIMPLE_SHADOW) && !defined(ARC_RT_SKY_GLASS)
+    // Only the full scene RT variant; compatible and hybrid paths stay unchanged.
+    if (gAutoLumParams.z > 0.5 && dot(n,L)>0.05 && visibility>0.0) {
+        float contact = Luminance(saturate(ArcSceneShadowVisibility(origin,L,0.65,0xFFu)));
+        float strength = gAutoLumParams.z > 1.5 ? 0.65 : 0.35;
+        visibility *= lerp(1.0,contact,strength);
+    }
+#endif
+    return visibility;
+}
+#define SHADOW_TERM""")
+# Match the existing sun softness setting instead of a fixed reflection cone.
+replace("shaders/reflect_hit.hlsli",
+        "            float3 ray = normalize(L+offset*0.008);",
+        """            float coneCos = SunShadowConeCos(0.99993);
+            float spread = sqrt(max(0.0,1.0-coneCos*coneCos))/max(coneCos,0.1);
+            float3 ray = normalize(L+offset*spread);""")
