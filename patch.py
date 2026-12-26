@@ -1832,3 +1832,16 @@ replace("shaders/offline_gi.hlsl",
     }
     float lum = Luminance(radiance);
     if (lum > kFirefly)""")
+
+# V21.0: unified temporal confidence, spatial filtering and XeSS history recovery.
+replace("shaders/taa.hlsl", "    float blend = lerp(0.9, 0.75, saturate(speed / 24.0));", "    float blend = lerp(0.9, 0.75, saturate(speed / 24.0));\n    float centerDepth = gDepthTex.SampleLevel(gPoint,i.uv,0);\n    float edge = saturate(abs(LinearZ(centerDepth)-LinearZ(closest))/max(LinearZ(centerDepth)*0.03,0.01));\n    float reactive = saturate((m-1.0)*0.35);\n    blend *= (1.0-0.65*max(edge,reactive));\n    blend = min(blend,lerp(0.95,0.55,saturate(speed/32.0)));\n    if (any(isnan(h)) || any(isinf(h))) return cur;")
+replace("shaders/pt_denoise.hlsl", "    if (wsum < 0.01) { gHistOut[p] = float4(c, 1.0); return; }", "    if (wsum < 0.25) { gHistOut[p] = float4(c, 1.0); return; }")
+replace("shaders/pt_denoise.hlsl", "    float len = min(hist.a + 1.0, gP0.y);", "    float speed = length(gVelocity[p]*size);\n    float cap = lerp(gP0.y,min(gP0.y,4.0),saturate(speed/24.0));\n    cap = min(cap,lerp(2.0,gP0.y,saturate(wsum)));\n    float len = min(hist.a + 1.0, max(cap,1.0));")
+replace("shaders/pt_denoise.hlsl", "    if (wsum < 0.01) return c;", "    if (wsum < 0.25) return c;")
+replace("shaders/pt_denoise.hlsl", "        float wl = exp(-abs(Luminance(cq.rgb) - l) / (gP0.y * max(l, 0.05) + 1e-4));", "        float confidence = saturate((min(center.a,cq.a)-1.0)/15.0);\n        float sigma = gP0.y * max(l,0.05)*lerp(1.35,0.85,confidence);\n        float wl = exp(-abs(Luminance(cq.rgb)-l)/(sigma+1e-4));")
+replace("shaders/ssao.hlsl", "    if (wsum < 1e-3) return result;", "    if (wsum < 0.25) return result;")
+replace("shaders/ssao.hlsl", "    float len = min(hLen + 1.0, max(gP0.y, 1.0));", "    float speed = length(vel*float2(fw,fh));\n    float cap = lerp(max(gP0.y,1.0),min(max(gP0.y,1.0),4.0),saturate(speed/24.0));\n    float len = min(hLen + 1.0, cap);")
+replace("shaders/offline_gi.hlsl", "    return sqrt(max(m.y - m.x * m.x, 0.0) / acc.a) < gP1.w;", "    float threshold = gP1.w;\n    if (gAutoLumParams.z > 0.5) {\n        if (acc.a < max(gP0.w, gAutoLumParams.z > 1.5 ? 16.0 : 8.0)) return false;\n        threshold *= gAutoLumParams.z > 1.5 ? 0.75 : 0.9;\n    }\n    return sqrt(max(m.y - m.x * m.x, 0.0) / acc.a) < threshold;")
+replace("src/render/UpscalerXess.cpp", "        ep.resetHistory = in.reset ? 1 : 0;", "        ep.resetHistory = (in.reset || needsInit || resetPending_) ? 1 : 0;")
+replace("src/render/UpscalerXess.cpp", "        xess_result_t r = xessD3D12Execute(context_, in.cmd, &ep);\n        if (r != XESS_RESULT_SUCCESS) {", "        xess_result_t r = xessD3D12Execute(context_, in.cmd, &ep);\n        resetPending_ = r != XESS_RESULT_SUCCESS;\n        if (r != XESS_RESULT_SUCCESS) {")
+replace("src/render/UpscalerXess.cpp", "    bool initialised_ = false;", "    bool resetPending_ = true;\n    bool initialised_ = false;")
