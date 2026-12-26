@@ -1778,3 +1778,16 @@ replace("shaders/offline_gi.hlsl",
         return cover > minCover && (!disc || lmax <= lmin*1.5+0.03);
     }
     return cover > 0.5;""")
+
+# V20.1: shared diffuse transport and deeper irradiance gather.
+replace("shaders/offline_gi.hlsl", "// Closest surface along a ray: meshes (stochastic alpha),", "// Shared diffuse transport for cache and uncached GI. Authored PBR stays authoritative.\nfloat3 ArcGiDiffuse(Surf s) {\n    if (s.pbr) return s.pb.diffuse;\n    if (gAutoLumParams.z <= 0.5 || !s.character || s.emitter || s.glass) return s.albedo;\n    ArcMaterial m = ArcMaterialOf(s.g.flags,s.g.specular,s.g.specularPower,s.albedo,s.g.diffuse.a*s.tex.a);\n    return lerp(s.albedo, saturate(s.albedo)*(1.0-m.metal),m.weight);\n}\n// Closest surface along a ray: meshes (stochastic alpha),")
+replace("shaders/offline_gi.hlsl", "static const uint kGatherDepth = 4u;", "static const uint kGatherDepth = 4u;\nuint ArcGatherDepth() { return gAutoLumParams.z > 1.5 ? 8u : (gAutoLumParams.z > 0.5 ? 6u : kGatherDepth); }")
+replace("shaders/offline_gi.hlsl", "depth < kGatherDepth;", "depth < ArcGatherDepth();")
+replace("shaders/offline_gi.hlsl", "T *= (y.pbr ? y.pb.diffuse : y.albedo);", "T *= ArcGiDiffuse(y);")
+replace("shaders/offline_gi.hlsl", "float3 indAlbedo = isPbrHit ? s.pb.diffuse : s.albedo;", "float3 indAlbedo = isPbrHit ? s.pb.diffuse : ArcGiDiffuse(s);")
+replace("shaders/offline_gi.hlsl", "T *= s.albedo * ((toonSurf && !diffuseChain) ? kToonIndirect : 1.0);", "T *= ArcGiDiffuse(s) * ((toonSurf && !diffuseChain) ? kToonIndirect : 1.0);")
+replace("shaders/offline_gi.hlsl", "                        const float w = depth + 1u >= kGatherDepth ? 1.0 : MisWeightLight(es.pdf, cosS / PI);", "                        const float w = depth + 1u >= ArcGatherDepth() ? 1.0 : MisWeightLight(es.pdf, cosS / PI);")
+replace("shaders/offline_gi.hlsl", "                        const float w = depth + 1u >= kGatherDepth ? 1.0 : MisWeightLight(pdfSky, cosS / PI);", "                        const float w = depth + 1u >= ArcGatherDepth() ? 1.0 : MisWeightLight(pdfSky, cosS / PI);")
+replace("shaders/offline_gi.hlsl", "        L += T * (yEmission + (y.pbr ? y.pb.diffuse : y.albedo) / PI * DirectIrradiance(y, rng));", "        L += T * (yEmission + ArcGiDiffuse(y) / PI * DirectIrradiance(y, rng));")
+replace("shaders/offline_gi.hlsl", "                        L += T * w * (y.pbr ? y.pb.diffuse : y.albedo) / PI * cosS * Le * vis * es.weight;", "                        L += T * w * ArcGiDiffuse(y) / PI * cosS * Le * vis * es.weight;")
+replace("shaders/offline_gi.hlsl", "                        L += T * w * (y.pbr ? y.pb.diffuse : y.albedo) / PI * cosS * Le * vis / pdfSky;", "                        L += T * w * ArcGiDiffuse(y) / PI * cosS * Le * vis / pdfSky;")
