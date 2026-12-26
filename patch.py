@@ -1745,3 +1745,36 @@ replace("shaders/reflect_hit.hlsli",
         """            float coneCos = SunShadowConeCos(0.99993);
             float spread = sqrt(max(0.0,1.0-coneCos*coneCos))/max(coneCos,0.1);
             float3 ray = normalize(L+offset*spread);""")
+
+
+# V20.0: conservative irradiance cache reconstruction and consistent face gather.
+replace("shaders/offline_gi.hlsl",
+        "static const float kFlatGatherSkip = 1.5;",
+        """static const float kFlatGatherSkip = 1.5;
+float ArcFaceGatherSkip() {
+    return gAutoLumParams.z > 1.5 ? 0.65 : (gAutoLumParams.z > 0.5 ? 0.95 : kFlatGatherSkip);
+}""")
+replace("shaders/offline_gi.hlsl",
+        "float tMin = face ? kFlatGatherSkip : 0.0;",
+        "float tMin = face ? ArcFaceGatherSkip() : 0.0;")
+replace("shaders/offline_gi.hlsl",
+        "tMinNext = kFlatGatherSkip;",
+        "tMinNext = ArcFaceGatherSkip();")
+replace("shaders/offline_gi.hlsl",
+        "        bool same = g.w > 0.5 && dot(OctDecode(g.xy), n) > normalMin && abs(g.z - z) < depthTol * z;",
+        """        float nd = dot(OctDecode(g.xy), n);
+        float dz = abs(g.z-z);
+        float limit = depthTol*z;
+        if (gAutoLumParams.z > 0.5) {
+            normalMin = max(normalMin, gAutoLumParams.z > 1.5 ? 0.92 : 0.87);
+            limit *= gAutoLumParams.z > 1.5 ? 0.5 : 0.75;
+        }
+        bool same = g.w > 0.5 && nd > normalMin && dz < limit;""")
+replace("shaders/offline_gi.hlsl",
+        "    return cover > 0.5;",
+        """    if (gAutoLumParams.z > 0.5) {
+        // Fall back to the existing brute-force integrator near uncertain edges.
+        float minCover = gAutoLumParams.z > 1.5 ? 0.8 : 0.65;
+        return cover > minCover && (!disc || lmax <= lmin*1.5+0.03);
+    }
+    return cover > 0.5;""")
