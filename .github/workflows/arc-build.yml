@@ -100,14 +100,26 @@ jobs:
           New-Item -ItemType Directory -Force out | Out-Null
           Copy-Item build/bin/MMDX12.exe out/MMDX12.exe
           New-Item -ItemType Directory -Force out/shaders | Out-Null
-          Copy-Item upstream/shaders/mmd.hlsl out/shaders/mmd.hlsl
-          Copy-Item upstream/shaders/post.hlsl out/shaders/post.hlsl
-          Copy-Item upstream/shaders/ssao.hlsl out/shaders/ssao.hlsl
-          Copy-Item upstream/shaders/common.hlsli out/shaders/common.hlsli
-          Copy-Item upstream/shaders/rt_common.hlsli out/shaders/rt_common.hlsli
-          Copy-Item upstream/shaders/pathtrace.hlsl out/shaders/pathtrace.hlsl
-          Copy-Item upstream/shaders/offline_gi.hlsl out/shaders/offline_gi.hlsl
-          Copy-Item upstream/shaders/rtreflect.hlsl out/shaders/rtreflect.hlsl
+          # Ship the complete patched shader tree, including transitive includes.
+          Copy-Item upstream/shaders/* out/shaders/ -Recurse -Force
+          $sourceRoot = (Resolve-Path upstream/shaders).Path
+          $packageRoot = (Resolve-Path out/shaders).Path
+          $sourceFiles = @(Get-ChildItem $sourceRoot -File -Recurse)
+          $packageFiles = @(Get-ChildItem $packageRoot -File -Recurse)
+          if ($sourceFiles.Count -eq 0 -or $sourceFiles.Count -ne $packageFiles.Count) { throw 'Shader tree file count mismatch' }
+          $manifest = foreach ($file in $sourceFiles) {
+            $relative = [IO.Path]::GetRelativePath($sourceRoot, $file.FullName)
+            $target = Join-Path $packageRoot $relative
+            if (-not (Test-Path -LiteralPath $target -PathType Leaf)) { throw "Missing shader: $relative" }
+            $hash = (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash
+            if ($hash -ne (Get-FileHash -LiteralPath $target -Algorithm SHA256).Hash) { throw "Shader hash mismatch: $relative" }
+            "$hash  shaders/$($relative.Replace('\','/'))"
+          }
+          $manifest | Sort-Object | Set-Content out/SHADERS-SHA256.txt
+          foreach ($required in @('reflect_hit.hlsli','taa.hlsl','pt_denoise.hlsl')) {
+            if (-not (Test-Path -LiteralPath (Join-Path $packageRoot $required) -PathType Leaf)) { throw "Required shader missing: $required" }
+          }
+          Write-Host "Verified $($sourceFiles.Count) packaged shader files."
           $reflection = Get-Content out/shaders/rtreflect.hlsl -Raw
           if (-not $reflection.Contains('ArcReflectionRadiance(hit, R)')) { throw 'V19 reflection patch missing in package' }
           if ((Get-FileHash upstream/shaders/rtreflect.hlsl).Hash -ne (Get-FileHash out/shaders/rtreflect.hlsl).Hash) { throw 'Packaged reflection shader hash mismatch' }
